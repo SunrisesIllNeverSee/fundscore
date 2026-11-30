@@ -15,3 +15,9 @@ fundscore-report.md
 # Skylos scan output
 skylos-sec.json
 .skylos/
+
+# Agent and repo-standard files stay local, never in this product repo
+.repo/
+AGENTS.md
+REPO.yaml
+.pre-commit-config.yaml
