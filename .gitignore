@@ -21,3 +21,8 @@ skylos-sec.json
 AGENTS.md
 REPO.yaml
 .pre-commit-config.yaml
+
+# Agent and governance files stay local, never in this repo
+.devin/
+.ello/
+system-devin/
