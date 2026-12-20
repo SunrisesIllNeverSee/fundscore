@@ -18,11 +18,15 @@ updates:
     labels:
       - "dependencies"
       - "npm"
-    # Group patch updates so they land in one PR instead of ten.
+    # Separate patch and minor groups; majors stay ungrouped (manual).
+    # Eligible PRs are auto-merged by dependabot-automerge.yml once `tests` passes.
     groups:
-      patch-updates:
+      patch:
         update-types:
-          - "patch"
+          - patch
+      minor:
+        update-types:
+          - minor
 
   # GitHub Actions versions used in workflows (keeps actions/checkout etc. current)
   - package-ecosystem: "github-actions"
