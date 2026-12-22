@@ -6,7 +6,6 @@
 
 <div align="center">
 
-[![fundscore](https://img.shields.io/badge/fundscore-82%2F100-dfb317.svg?style=flat-square)](https://github.com/SunrisesIllNeverSee/fundscore)
 [![license](https://img.shields.io/badge/license-MIT-green.svg?style=flat-square)](./LICENSE)
 [![platform](https://img.shields.io/badge/platform-node-grey.svg?style=flat-square)](https://nodejs.org)
 [![npm](https://img.shields.io/npm/v/fundscore.svg?style=flat-square&color=gold)](https://www.npmjs.com/package/fundscore)
@@ -27,9 +26,9 @@ fundscore ✅ PASS
   Round    : Seed → 69.33/100  (check size: $1M - $3M)
 
   Top fixes (by score impact):
-    +6.6 pts  Funding or roadmap document exists (FUNDING.md / ROADMAP.md)
-    +5.1 pts  Market / comparables document exists
-    +4.4 pts  Risks / honest assessment document exists
+    +4.74 pts  Funding or roadmap document exists (FUNDING.md / ROADMAP.md)
+    +3.68 pts  Market / comparables document exists
+    +3.16 pts  Risks / honest assessment document exists
 ```
 
 Three dimensions, scored 0-100:
@@ -40,7 +39,7 @@ Three dimensions, scored 0-100:
 | **Business Viability** | Does your repo communicate the signals investors look for? (7 checks: monetization clarity, recession resilience, pricing power, tech-enabled margins, contingency depth, market evidence, traction evidence)    | 30%    |
 | **Quality**            | Are your docs readable, specific, well-structured, and consistent? (5 heuristic dimensions, no LLM)                                                                                                              | 20%    |
 
-Plus a **Round-Specific Report**: auto-infers your funding round (pre-seed / seed / series-a / grant) and shows what investors expect at that round, what you have, and what's missing.
+Plus a **Round-Specific Report**: infers the funding round only from an explicit fundraising statement (or configuration). Unknown is a valid result. It shows checklist coverage, not fundraising likelihood.
 
 ---
 
@@ -187,9 +186,20 @@ No LLM, no external API. Pure text analysis.
 
 ---
 
+## Evidence integrity — scoring model v2
+
+- Business checks distinguish **documented**, **mentioned**, and **missing**. Only qualifying explicit claims receive business-coverage credit. Claims are not independently verified.
+- Scoring instructions, examples, fenced code, generic Markdown tables, and common negation/target language are conservatively excluded. This intentionally favors precision over recall; legitimate claims in those formats may need an explicit prose statement or a future evidence adapter.
+- Evidence points to actual files and lines. Artifact checks report presence, not substantive adequacy. A version tag is not proof of a published release; a URL is not proof of live availability.
+- Shallow or unavailable Git history is labeled unavailable and is not treated as a passing check. Solo founders do not need multiple Git contributors. Contributor identities are not a headcount.
+- Recommended gains use the normalized overall dimension weights and assume other checks remain fixed. Required checks affect report status; score thresholds are not proof of investment readiness.
+- v2 is intentionally not directly comparable with legacy v1 scores. The history command labels model versions and suppresses cross-version trajectory calculations.
+
+See [the evidence integrity audit](docs/EVIDENCE-INTEGRITY-AUDIT.md) for the audit scope, regression coverage and remaining work.
+
 ## Round-Specific Reports
 
-fundscore auto-infers your funding round and shows what investors expect:
+fundscore infers your funding round from an explicit fundraising statement or uses an override. It does not infer an investor check size from the total raise or a SAFE instrument. The following are illustrative ranges, not market-validated requirements:
 
 | Round        | Check Size  | What investors want                               |
 | ------------ | ----------- | ------------------------------------------------- |
@@ -198,7 +208,7 @@ fundscore auto-infers your funding round and shows what investors expect:
 | **Series A** | $5M-$15M    | Real traction, governance, scale, defensible moat |
 | **Grant**    | varies      | Public benefit, open access, reproducibility      |
 
-Each round has **required** (60% of round score), **expected** (30%), and **bonus** (10%) checks. The report shows what you have, what's missing, and your round-specific score.
+The model treats these as illustrative checklist profiles, not a validated prediction of fundraising outcomes. Each round has **required** (60% of round score), **expected** (30%), and **bonus** (10%) checks. The report shows what you have, what's missing, and your round-specific score.
 
 ---
 
@@ -218,7 +228,7 @@ fundscore fix — scaffold plan (dry run)
   Run `fundscore fix --apply` to create these files.
 ```
 
-Generates template files for missing docs. Edit them, re-run fundscore, watch your score go up.
+Generates template files for missing docs. Replace placeholders with truthful, project-specific information and re-run fundscore. A scaffold alone is not business evidence.
 
 ---
 
@@ -239,7 +249,7 @@ fundscore history
   Trajectory: ↑ +16.2 pts over 3 snapshots
 ```
 
-Score history is a track record. A repo that went 42 → 58 → 71 over 6 months tells a story. Competitors can build a better scorer, but they can't backdate your history.
+Score history records changes in repository documentation under the same scoring model. Historical reports without a model version are v1; current reports are v2. Do not interpret changes across model versions as improved or deteriorating business performance.
 
 ---
 

@@ -29,12 +29,13 @@
 #   readme-exists: true
 #   funding-or-roadmap: true
 
-# Scoring weights for combining coverage + quality
+# Normalized dimension weights (finite, nonnegative, positive sum)
 # scoring:
-#   coverageWeight: 0.6
-#   qualityWeight: 0.4
+#   artifactsWeight: 0.5
+#   businessWeight: 0.3
+#   qualityWeight: 0.2
 
 # Thresholds for status (pass / warn / fail)
 # thresholds:
-#   warn: 5
-#   fail: 3
+#   warn: 50
+#   fail: 30

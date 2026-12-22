@@ -159,7 +159,7 @@ function computeQuality(ctx) {
     consistency: {
       score: scoreConsistency(combined),
       weight: 1,
-      label: 'Internal consistency',
+      label: 'Numeric conflict heuristic (not verification)',
     },
   };
 
