@@ -43,12 +43,12 @@ describe('inferLens', () => {
   test('detects pre-seed from text', () => {
     const lens = inferLens(['We are raising a pre-seed round of $250k']);
     expect(lens.round).toBe('pre-seed');
-    expect(lens.checkSize).toBe('$250k');
+    expect(lens.checkSize).toBe('unknown'); // round amount is not a check size
   });
 
-  test('detects seed from SAFE mention', () => {
+  test('does not infer a round from a SAFE instrument', () => {
     const lens = inferLens(['Offering a SAFE note to investors']);
-    expect(lens.round).toBe('seed');
+    expect(lens.round).toBe('unknown');
   });
 
   test('detects solo founder', () => {
@@ -619,5 +619,142 @@ describe('toSummary', () => {
     expect(summary).toMatch(/fundscore/i);
     expect(summary).toMatch(/Overall/);
     expect(summary).toMatch(/\/100/);
+  });
+});
+
+describe('evidence integrity regressions (model v2)', () => {
+  let dir;
+  afterEach(() => { if (dir) cleanupDir(dir); dir = null; });
+  const checks = report => Object.fromEntries([...report.coverage.checks, ...report.business.checks].map(c => [c.id, c]));
+
+  test('documentation about scoring does not score its own terminology', () => {
+    dir = makeTempRepo({'README.md': [
+      '# Scoring tool', 'A deterministic document scorer.',
+      '## The three dimensions',
+      '| Traction | 500 customers | $50k MRR |',
+      'We charge $29/mo. Recurring revenue model with high retention.',
+      '## Examples',
+      'We are raising a pre-seed round. First check $250k.',
+      '## Usage',
+      '~~~md', '500 customers. TAM $10B.', '~~~',
+    ].join('\n')});
+    const report = score(dir);
+    expect(report.scores.businessScore).toBe(0);
+    expect(report.lens.round).toBe('unknown');
+  });
+
+  test('negation, lost customers, aspirations and roadmap targets do not count as traction', () => {
+    dir = makeTempRepo({
+      'README.md': '# App\nWe have no paying customers.\nWe lost 100 customers.\nWe target 500 users.\nWe have no moat.\nOur churn is unsustainable.\nWe have $0 MRR.',
+      'ROADMAP.md': '# Roadmap\nQ2: 1000 customers.',
+    });
+    const c = checks(score(dir));
+    for (const id of ['traction-evidence','recession-resilience','pricing-power','monetization-clarity']) {
+      expect(c[id].pass).toBe(false);
+    }
+  });
+
+  test('explicit numeric claims retain actual file and line provenance', () => {
+    dir = makeTempRepo({
+      'README.md': '# App\nWe build invoicing tools.',
+      'docs/METRICS.md': '# Metrics\nWe have 500 active users.\n85% customer retention.',
+      'docs/RISKS.md': '# Risks\nContingency: pivot to enterprise.',
+    });
+    const c = checks(score(dir));
+    expect(c['traction-evidence']).toMatchObject({pass:true,status:'documented',evidence:['docs/METRICS.md']});
+    expect(c['traction-evidence'].evidenceDetails[0]).toMatchObject({file:'docs/METRICS.md',line:2});
+    expect(c['contingency-depth']).toMatchObject({pass:true,evidence:['docs/RISKS.md']});
+  });
+
+  test('a generic URL or badges are not a demo or a deployment', () => {
+    dir = makeTempRepo({'README.md':'# App\n[![badge](https://img.shields.io/badge/test)](https://github.com/a/b)\nSee https://nodejs.org and https://other-company.com.'});
+    const c = checks(score(dir));
+    expect(c['readme-demo'].pass).toBe(false);
+    expect(c['deployed-url'].pass).toBe(false);
+  });
+
+  test('explicit demo and deployment references are documented, not verified', () => {
+    dir = makeTempRepo({'README.md':'# App\n## Demo\nhttps://app.vercel.app/demo\n## Screenshots\n![Screenshot](./screen.png)'});
+    const c = checks(score(dir));
+    expect(c['readme-demo'].pass).toBe(true);
+    expect(c['deployed-url'].pass).toBe(true);
+  });
+
+  test('CI and dependency scanning files are visible', () => {
+    dir = makeTempRepo({'.github/workflows/ci.yml':'name: CI', '.github/dependabot.yml':'version: 2'});
+    const c = checks(score(dir));
+    expect(c['tests-or-ci']).toMatchObject({pass:true,evidence:['.github/workflows/ci.yml']});
+    expect(c.security).toMatchObject({pass:true,evidence:['.github/dependabot.yml']});
+  });
+
+  test('planning and market research are recognized; generic architecture runbooks are not', () => {
+    dir = makeTempRepo({
+      'PLAN.md':'# Plan\n## Phase 1: launch',
+      'RESEARCH.md':'# Research\n## I. The competitive landscape\nNamed competitors.',
+      'docs/ARCHITECTURE-RECOVERY-PROTOCOL.md':'# Generic protocol',
+    });
+    const c = checks(score(dir));
+    expect(c['funding-or-roadmap'].pass).toBe(true);
+    expect(c['market-comps'].pass).toBe(true);
+    expect(c.architecture.pass).toBe(false);
+  });
+
+  test('solo founder is not penalized for multiple contributors', () => {
+    dir = makeTempRepo({'README.md':'# App\nI am a solo founder building an invoicing app.'});
+    const report = score(dir);
+    expect(checks(report)['contributor-count'].status).toBe('not_applicable');
+    expect(report.fixDeltas.some(x => x.id === 'contributor-count')).toBe(false);
+  });
+
+  test('missing Git history is unavailable, not a recommendation to manufacture activity', () => {
+    dir = makeTempRepo({'README.md':'# App'});
+    const report = score(dir);
+    expect(checks(report)['git-activity'].status).toBe('unavailable');
+    expect(report.fixDeltas.some(x => x.id === 'git-activity')).toBe(false);
+  });
+
+  test('fix deltas match normalized dimension weights and cannot exceed remaining headroom', () => {
+    dir = makeTempRepo({'README.md':'# App', '.fundscore.yml':'scoring:\n  artifactsWeight: 5\n  businessWeight: 3\n  qualityWeight: 2'});
+    const r = score(dir);
+    expect(r.scores.weights).toEqual({artifacts:0.5,business:0.3,quality:0.2});
+    expect(r.fixDeltas.find(x => x.id === 'funding-or-roadmap').delta).toBeCloseTo(50 * 9 / 95, 2);
+    expect(r.fixDeltas.reduce((sum,x) => sum+x.delta,0)).toBeLessThanOrEqual(100-r.scores.overallScore+0.15);
+  });
+
+  test('invalid weights and malformed configuration fail explicitly', () => {
+    dir = makeTempRepo({'.fundscore.yml':'scoring:\n  artifactsWeight: -1'});
+    expect(() => score(dir)).toThrow(/Invalid scoring weights/);
+    fs.writeFileSync(path.join(dir,'.fundscore.yml'),'weights: [broken');
+    expect(() => score(dir)).toThrow(/Invalid .fundscore.yml/);
+  });
+
+  test('missing configured required checks override a permissive score threshold', () => {
+    dir = makeTempRepo({'README.md':'# App', '.fundscore.yml':'required:\n  funding-or-roadmap: true\nthresholds:\n  warn: 1\n  fail: 0'});
+    expect(score(dir).status).toBe('fail');
+  });
+
+  test('fundraising instrument and raise amount do not infer check size', () => {
+    expect(inferLens(['We are raising a pre-seed round of $1M.','First check: $250k.'])).toMatchObject({round:'pre-seed',checkSize:'$250k',confidence:{checkSize:'inferred'}});
+    expect(inferLens(['We are raising $1M via SAFE.'])).toMatchObject({round:'unknown',checkSize:'unknown'});
+    expect(inferLens(['We are raising a seed round.','We are raising a pre-seed round.']).round).toBe('unknown');
+  });
+
+  test('actual shallow clone reports unavailable git history, full clone counts commits', () => {
+    const {execFileSync} = require('child_process');
+    dir = makeTempRepo({'README.md':'# App'});
+    const source = path.join(dir,'source');
+    const clone = path.join(dir,'shallow');
+    fs.mkdirSync(source);
+    const git = args => execFileSync('git',args,{cwd:source,stdio:'ignore'});
+    git(['init']);
+    fs.writeFileSync(path.join(source,'README.md'),'# App\nA real application for users.');
+    git(['add','README.md']);
+    git(['-c','user.name=Test','-c','user.email=test@example.com','commit','-m','initial']);
+    fs.appendFileSync(path.join(source,'README.md'),'\nUpdated.');
+    git(['add','README.md']);
+    git(['-c','user.name=Test','-c','user.email=test@example.com','commit','-m','second']);
+    execFileSync('git',['clone','--depth','1','file://'+source,clone],{stdio:'ignore'});
+    expect(checks(score(clone))['git-activity'].status).toBe('unavailable');
+    expect(checks(score(source))['git-activity'].reason).toMatch(/2 commits/);
   });
 });

@@ -38,6 +38,8 @@ function toMarkdown(report) {
     '> ⚠️ **Asterisk:** This is a snapshot of repo-readiness signals, not a business valuation. The score reflects what your repo communicates, not what your business is.',
   );
   lines.push('');
+  lines.push('> Scoring model v' + (report.scoringVersion || 1) + '; documented claims are not verified; unavailable checks are not assumed to pass.');
+  lines.push('');
   lines.push('| Dimension | Score | Weight |');
   lines.push('|-----------|-------|--------|');
   lines.push(
@@ -52,12 +54,12 @@ function toMarkdown(report) {
   lines.push('');
 
   // Investor lens
-  lines.push('### 🔍 Investor Lens (auto-inferred)');
+  lines.push('### 🔍 Investor Lens (inferred or configured)');
   lines.push('');
   lines.push('| Field | Value | Source |');
   lines.push('|-------|-------|--------|');
   lines.push(`| Round | ${lens.round} | ${lens.confidence.round} |`);
-  lines.push(`| Check Size | ${lens.checkSize} | ${lens.confidence.round} |`);
+  lines.push(`| Check Size | ${lens.checkSize} | ${lens.confidence.checkSize || 'default'} |`);
   lines.push(`| Team Mode | ${lens.teamMode} | ${lens.confidence.teamMode} |`);
   lines.push(`| NAICS | ${lens.naics} | ${lens.confidence.naics} |`);
   lines.push('');
@@ -70,12 +72,12 @@ function toMarkdown(report) {
     lines.push('');
     lines.push(`> ${lensReport.description}`);
     lines.push('');
-    lines.push(`> Check size: ${lensReport.checkSize}`);
+    lines.push(`> Illustrative round range (not a verified check size): ${lensReport.checkSize}`);
     lines.push('');
 
     const catLine = (label, data) => {
       if (data.total === 0) return null;
-      const items = data.items.map((i) => (i.pass ? '✅' : '❌')).join(' ');
+      const items = data.items.map(i => (i.pass ? '✅ ' : '❌ ') + i.id).join('; ');
       return `| ${label} | ${data.passed}/${data.total} | ${items} |`;
     };
 
@@ -96,8 +98,8 @@ function toMarkdown(report) {
   lines.push('| # | Check | Weight | Status | Notes |');
   lines.push('|---|-------|--------|--------|-------|');
   coverage.checks.forEach((c, i) => {
-    const icon = c.pass ? '✅' : c.required ? '❌' : '⚠️';
-    const evidence = c.evidence.length ? c.evidence.join(', ') : '—';
+    const icon = c.status === 'not_applicable' ? 'N/A' : c.status === 'unavailable' ? 'Unknown' : c.pass ? '✅' : c.required ? '❌' : '⚠️';
+    const evidence = c.evidenceDetails?.length ? c.evidenceDetails.map(e => e.file + ':' + e.line).join(', ') : c.evidence.length ? c.evidence.join(', ') : '—';
     lines.push(
       `| ${i + 1} | ${c.label} | ${c.weight} | ${icon} | ${c.reason} \`${evidence}\` |`,
     );
@@ -105,13 +107,13 @@ function toMarkdown(report) {
   lines.push('');
 
   // Business viability breakdown
-  lines.push('### 💰 Business Viability (Investor Signal Communication)');
+  lines.push('### 💰 Business Viability (Documented Claims; Not Verified)');
   lines.push('');
   lines.push('| # | Check | Weight | Status | Notes |');
   lines.push('|---|-------|--------|--------|-------|');
   business.checks.forEach((c, i) => {
-    const icon = c.pass ? '✅' : c.required ? '❌' : '⚠️';
-    const evidence = c.evidence.length ? c.evidence.join(', ') : '—';
+    const icon = c.status === 'not_applicable' ? 'N/A' : c.status === 'unavailable' ? 'Unknown' : c.pass ? '✅' : c.required ? '❌' : '⚠️';
+    const evidence = c.evidenceDetails?.length ? c.evidenceDetails.map(e => e.file + ':' + e.line).join(', ') : c.evidence.length ? c.evidence.join(', ') : '—';
     lines.push(
       `| ${i + 1} | ${c.label} | ${c.weight} | ${icon} | ${c.reason} \`${evidence}\` |`,
     );
@@ -130,7 +132,7 @@ function toMarkdown(report) {
 
   // Fix recommendations with score deltas
   if (fixDeltas && fixDeltas.length > 0) {
-    lines.push('### 📌 Recommended Fixes (sorted by score impact)');
+    lines.push('### 📌 Recommended Fixes (isolated score impact, other checks unchanged)');
     lines.push('');
     fixDeltas.slice(0, 10).forEach((f, i) => {
       lines.push(`${i + 1}. **${f.label}** (+${f.delta} pts) — ${f.reason}`);
@@ -155,8 +157,8 @@ function toSummary(report) {
   const { scores, status, coverage, business, lensReport } = report;
   const statusLabel =
     status === 'pass' ? '✅ PASS' : status === 'warn' ? '⚠️  WARN' : '❌ FAIL';
-  const passed = coverage.checks.filter((c) => c.pass).length;
-  const total = coverage.checks.length;
+  const passed = coverage.checks.filter((c) => c.pass && c.weight > 0).length;
+  const total = coverage.checks.filter(c => c.weight > 0 && c.status !== 'not_applicable').length;
   const bizPassed = business.checks.filter((c) => c.pass).length;
   const bizTotal = business.checks.length;
 

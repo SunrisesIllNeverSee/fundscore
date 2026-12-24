@@ -154,7 +154,7 @@ if (commands.has('history')) {
 
   process.stdout.write('fundscore history\n\n');
   process.stdout.write(
-    '  Date                     Score    Artifacts  Business  Quality   Round\n',
+    '  Date                     Score    Artifacts  Business  Quality   Round       Model\n',
   );
   process.stdout.write(
     '  ───────────────────────────────────────────────────────────────────────────\n',
@@ -173,7 +173,7 @@ if (commands.has('history')) {
       const qual = (data.scores?.qualityScore ?? 0).toFixed(1).padStart(8);
       const round = data.lens?.round || 'unknown';
       process.stdout.write(
-        `  ${date}   ${overall}   ${art}   ${biz}   ${qual}   ${round}\n`,
+        `  ${date}   ${overall}   ${art}   ${biz}   ${qual}   ${round}   v${data.scoringVersion || 1}\n`,
       );
     } catch {
       /* skip corrupt files */
@@ -189,6 +189,14 @@ if (commands.has('history')) {
       const last = JSON.parse(
         fs.readFileSync(path.join(historyDir, files[files.length - 1]), 'utf8'),
       );
+      const versions = new Set(files.map(file => {
+        try { return JSON.parse(fs.readFileSync(path.join(historyDir, file), 'utf8')).scoringVersion || 1; }
+        catch { return 'unknown'; }
+      }));
+      if (versions.size !== 1) {
+        process.stdout.write('\n  Trajectory not calculated across different scoring-model versions. Re-score comparable snapshots before comparing.\n');
+        process.exit(0);
+      }
       const delta =
         (last.scores?.overallScore ?? 0) - (first.scores?.overallScore ?? 0);
       const arrow = delta > 0 ? '↑' : delta < 0 ? '↓' : '→';

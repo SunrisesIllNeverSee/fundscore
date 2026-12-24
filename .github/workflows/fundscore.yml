@@ -19,6 +19,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@v6
@@ -32,11 +34,11 @@ jobs:
       - name: Run fundscore (Markdown report)
         id: fundscore_md
         run: |
-          node bin/fundscore.js --md > fundscore-report.md 2>&1 || true
+          node bin/fundscore.js --md > fundscore-report.md
           echo "report_file=fundscore-report.md" >> "$GITHUB_OUTPUT"
 
       - name: Run fundscore (JSON report)
-        run: node bin/fundscore.js --json > fundscore-report.json 2>&1 || true
+        run: node bin/fundscore.js --json > fundscore-report.json
 
       - name: Post PR comment with report
         if: github.event_name == 'pull_request'

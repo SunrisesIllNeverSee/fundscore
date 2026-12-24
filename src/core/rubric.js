@@ -1,6 +1,7 @@
 'use strict';
 
 const { execSync } = require('child_process');
+const { claimLines } = require('./evidence');
 
 /**
  * Coverage rubric — deterministic checklist-based scoring (0-100).
@@ -93,19 +94,9 @@ const DEFAULT_CHECKS = [
     weight: 4,
     required: false,
     check(ctx) {
-      const content = ctx.readFile('README.md') || '';
-      if (/https?:\/\/[^\s)]+|!\[.*?\]\(/.test(content)) {
-        return {
-          pass: true,
-          evidence: ['README.md'],
-          reason: 'README contains a URL or image (possible demo/screenshot).',
-        };
-      }
-      return {
-        pass: false,
-        evidence: [],
-        reason: 'README has no demo link or embedded image.',
-      };
+      const rows = claimLines(ctx, ['README.md']);
+      const match = rows.find(row => /https?:\/\/[^\s)]+|!\[.*?\]\(/.test(row.text) && /\b(?:demo|screenshot|walkthrough|product preview)\b/i.test(row.section + ' ' + row.text) && !/shields\.io|badge\b/i.test(row.text));
+      return match ? { pass: true, evidence: [match.file], evidenceDetails: [match], reason: 'Explicit demo or screenshot reference; not live-verified.' } : { pass: false, evidence: [], reason: 'No explicit demo or screenshot reference found.' };
     },
   },
   {
@@ -114,29 +105,19 @@ const DEFAULT_CHECKS = [
     weight: 6,
     required: false,
     check(ctx) {
-      const content =
-        (ctx.readFile('README.md') || '') + (ctx.readFile('FUNDING.md') || '');
-      // Look for deployed product URLs (not just any URL — exclude github.com, npm, etc.)
-      const deployedPatterns = [
-        /https?:\/\/(?!github\.com|npmjs\.com|pypi\.org|registry\.|docs\.google|raw\.github)[^\s)]+\.(?:com|io|app|dev|ai|xyz|co|net|org)/i,
-        /https?:\/\/[a-z0-9-]+\.vercel\.app/i,
-        /https?:\/\/[a-z0-9-]+\.netlify\.app/i,
-        /https?:\/\/[a-z0-9-]+\.herokuapp\.com/i,
-        /https?:\/\/[a-z0-9-]+\.fly\.dev/i,
-        /https?:\/\/[a-z0-9-]+\.render\.com/i,
-      ];
-      const found = deployedPatterns.find((p) => p.test(content));
-      if (found)
-        return {
-          pass: true,
-          evidence: ['README.md'],
-          reason: 'README mentions a live deployed product URL.',
-        };
-      return {
-        pass: false,
-        evidence: [],
-        reason: 'No live deployed product URL found in README.',
-      };
+      const rows = claimLines(ctx, ['README.md', 'FUNDING.md']);
+      for (const row of rows) {
+        const urls = row.text.match(/https?:\/\/[^\s)<>]+/gi) || [];
+        for (const url of urls) {
+          let host;
+          try { host = new URL(url).hostname; } catch { continue; }
+          if (/(^|\.)(github\.com|githubusercontent\.com|npmjs\.com|nodejs\.org|shields\.io|pypi\.org|example\.com|modelcontextprotocol\.io)$/.test(host)) continue;
+          const explicit = /\b(?:live|deployed|production|product site|website|demo|try it)\b/i.test(row.section + ' ' + row.text);
+          const hosted = /\.(?:vercel\.app|netlify\.app|fly\.dev|herokuapp\.com|onrender\.com)$/.test(host);
+          if (explicit || hosted) return { pass: true, evidence: [row.file], evidenceDetails: [row], reason: 'Explicit deployment or product URL reference; availability not verified.' };
+        }
+      }
+      return { pass: false, evidence: [], reason: 'No explicit product deployment reference found.' };
     },
   },
   {
@@ -155,6 +136,10 @@ const DEFAULT_CHECKS = [
         const found = ctx.findFile(c);
         if (found)
           return { pass: true, evidence: [found], reason: `Found ${found}.` };
+      }
+      for (const c of ['PLAN.md', 'docs/PLAN.md']) {
+        const found = ctx.findFile(c);
+        if (found && /^#{1,6}\s+(?:phase|milestone|roadmap)\b/im.test(ctx.readFile(found) || '')) return { pass: true, evidence: [found], reason: 'Plan with explicit phase/milestone headings found; funding ask not verified.' };
       }
       return {
         pass: false,
@@ -190,6 +175,10 @@ const DEFAULT_CHECKS = [
           evidence: ['README.md'],
           reason: 'README contains a comparables/market section.',
         };
+      }
+      for (const c of ['RESEARCH.md', 'docs/RESEARCH.md']) {
+        const found = ctx.findFile(c);
+        if (found && /^#{1,6}\s+(?:[IVX]+\.\s*)?(?:the\s+)?(?:competitive landscape|market analysis|competitor analysis|comparables)\b/im.test(ctx.readFile(found) || '')) return { pass: true, evidence: [found], reason: 'Named competitive/market research section found; substance not verified.' };
       }
       return {
         pass: false,
@@ -479,6 +468,12 @@ const DEFAULT_CHECKS = [
         if (found)
           return { pass: true, evidence: [found], reason: `Found ${found}.` };
       }
+      try {
+        if (execSync('git rev-parse --is-shallow-repository', { cwd: ctx.repoRoot, encoding: 'utf8', stdio: ['pipe','pipe','pipe'] }).trim() === 'false') {
+          const tags = execSync('git tag --merged HEAD --list', { cwd: ctx.repoRoot, encoding: 'utf8', stdio: ['pipe','pipe','pipe'] }).trim().split('\n').filter(t => /^v?\d+\.\d+\.\d+(?:[-+].*)?$/.test(t));
+          if (tags.length) return { pass: true, evidence: tags, reason: 'Version tags found in reachable Git history; release notes not verified.' };
+        }
+      } catch { /* Git unavailable; file-based result remains valid. */ }
       return {
         pass: false,
         evidence: [],
@@ -525,13 +520,13 @@ const DEFAULT_CHECKS = [
       }
       // Check for docs/ directory with multiple files
       const docsFiles = ctx.files.filter(
-        (f) => f.startsWith('docs/') && /\.(md|rst|txt)$/i.test(f),
+        (f) => f.startsWith('docs/') && /(?:architecture|technical[-_ ]design|system[-_ ]design|adr)[^/]*\.(md|rst|txt)$/i.test(f) && !/protocol|runbook|template|example/i.test(f),
       );
-      if (docsFiles.length >= 3) {
+      if (docsFiles.length >= 1) {
         return {
           pass: true,
-          evidence: ['docs/'],
-          reason: `docs/ directory with ${docsFiles.length} documents found.`,
+          evidence: docsFiles,
+          reason: 'Named architecture/design documents found.',
         };
       }
       return {
@@ -548,6 +543,7 @@ const DEFAULT_CHECKS = [
     required: false,
     check(ctx) {
       try {
+        if (execSync('git rev-parse --is-shallow-repository', { cwd: ctx.repoRoot, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim() === 'true') return { pass: false, status: 'unavailable', evidence: [], reason: 'Shallow Git history; activity unavailable.' };
         const output = execSync('git log --since="90 days ago" --oneline', {
           cwd: ctx.repoRoot,
           encoding: 'utf8',
@@ -571,6 +567,7 @@ const DEFAULT_CHECKS = [
         return {
           pass: false,
           evidence: [],
+          status: 'unavailable',
           reason: 'Unable to read git log (may not be a git repo).',
         };
       }
@@ -582,7 +579,9 @@ const DEFAULT_CHECKS = [
     weight: 4,
     required: false,
     check(ctx) {
+      if (ctx.lens?.teamMode === 'solo') return { pass: false, status: 'not_applicable', evidence: [], reason: 'Solo founder; multiple contributors not required.' };
       try {
+        if (execSync('git rev-parse --is-shallow-repository', { cwd: ctx.repoRoot, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim() === 'true') return { pass: false, status: 'unavailable', evidence: [], reason: 'Shallow Git history; contributors unavailable.' };
         const output = execSync('git shortlog -sne --all', {
           cwd: ctx.repoRoot,
           encoding: 'utf8',
@@ -600,12 +599,13 @@ const DEFAULT_CHECKS = [
         return {
           pass: false,
           evidence: [],
-          reason: 'Only 1 contributor — no team signal.',
+          reason: count + ' recorded contributor(s); count alone does not establish team capacity.',
         };
       } catch {
         return {
           pass: false,
           evidence: [],
+          status: 'unavailable',
           reason: 'Unable to read git contributors.',
         };
       }
@@ -655,12 +655,15 @@ function runRubric(ctx, overrides = {}) {
       weight: check.weight,
       required: check.required,
       pass: result.pass,
+      status: result.status || (result.pass ? 'present' : 'missing'),
       evidence: result.evidence || [],
+      evidenceDetails: result.evidenceDetails || [],
       reason: result.reason || '',
     };
   });
 
-  const totalWeight = results.reduce((s, r) => s + r.weight, 0);
+  if (results.some(r => !Number.isFinite(r.weight) || r.weight < 0)) throw new Error('Invalid artifact check weight');
+  const totalWeight = results.reduce((s, r) => s + (r.status === 'not_applicable' ? 0 : r.weight), 0);
   const earnedWeight = results.reduce((s, r) => s + (r.pass ? r.weight : 0), 0);
   const score =
     totalWeight > 0
