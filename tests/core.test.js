@@ -9,12 +9,8 @@ const { inferLens } = require('../src/core/lens');
 const { runRubric } = require('../src/core/rubric');
 const { computeBusiness } = require('../src/core/business');
 const { buildLensReport } = require('../src/core/lens-report');
-const {
-  scoreReadability,
-  scoreSpecificity,
-  scoreStructure,
-  scoreConsistency,
-} = require('../src/core/quality');
+const { computeMomentum } = require('../src/core/momentum');
+const { countPeople, isPerson } = require('../src/core/git');
 const { toMarkdown, toSummary } = require('../src/core/format');
 const { getFixPlan } = require('../src/core/templates');
 
@@ -38,6 +34,31 @@ const DOCS = {
     '# Changelog\n## [0.1.0]\n- Initial release with invoice import, scheduled reminders, a command line interface, and CSV export for accountants.',
   architecture:
     '# Architecture\nA Node.js CLI parses invoices into a local SQLite store; a worker sends reminders and retries failed deliveries.',
+};
+
+// Everything the product part looks for, in a small repo.
+const COMPLETE = {
+  'README.md': [
+    '# My App',
+    'Invoicing that reminds your customers so you never have to chase them.',
+    '![Dashboard](docs/dashboard.png)',
+    'Website: https://myapp.dev',
+    '## Getting started',
+    '```bash',
+    'npm install myapp',
+    '```',
+    'Read the docs at https://docs.myapp.dev',
+  ].join('\n'),
+  LICENSE: 'MIT License\nPermission is hereby granted, free of charge, to any person obtaining a copy',
+  'ROADMAP.md': DOCS.roadmap,
+  'SECURITY.md': '# Security\nReport to security@myapp.dev',
+  'CHANGELOG.md': DOCS.changelog,
+  'ARCHITECTURE.md': DOCS.architecture,
+  '.github/workflows/ci.yml': 'jobs:\n  test:\n    steps:\n      - run: npm test',
+  'src/app.js': 'line();\n'.repeat(10),
+  ...Object.fromEntries(
+    Array.from({ length: 10 }, (_, i) => [`tests/t${i}.test.js`, 'test("adds", () => { expect(1 + 1).toBe(2); });\n']),
+  ),
 };
 
 function makeTempRepo(files = {}) {
@@ -93,58 +114,6 @@ describe('inferLens', () => {
     expect(lens.round).toBe('unknown');
     expect(lens.teamMode).toBe('unknown');
     expect(lens.naics).toBe('unknown');
-  });
-});
-
-// ---------------------------------------------------------------------------
-// quality.js (0-100 scale)
-// ---------------------------------------------------------------------------
-describe('scoreReadability', () => {
-  test('returns low score for very short text', () => {
-    expect(scoreReadability('Hi')).toBeLessThan(50);
-  });
-
-  test('returns high score for normal prose', () => {
-    const text =
-      'This tool helps founders score their funding readiness. It checks your repo for key investor artifacts. You can run it locally or in CI.';
-    expect(scoreReadability(text)).toBeGreaterThanOrEqual(60);
-  });
-});
-
-describe('scoreSpecificity', () => {
-  test('returns 0 for empty text', () => {
-    expect(scoreSpecificity('')).toBe(0);
-  });
-
-  test('increases with more concrete numbers', () => {
-    const low = 'We have some users and revenue.';
-    const high =
-      'We have 500 users, $12k MRR, 3 enterprise clients, and 85% retention.';
-    expect(scoreSpecificity(high)).toBeGreaterThan(scoreSpecificity(low));
-  });
-});
-
-describe('scoreStructure', () => {
-  test('returns low score for plain prose', () => {
-    expect(scoreStructure('Just a paragraph.')).toBeLessThan(50);
-  });
-
-  test('returns higher score for well-structured markdown', () => {
-    const md =
-      '# Title\n## Section\n### Sub\n- item 1\n- item 2\n- item 3\n- item 4\n```js\ncode\n```';
-    expect(scoreStructure(md)).toBeGreaterThanOrEqual(50);
-  });
-});
-
-describe('scoreConsistency', () => {
-  test('returns 100 for consistent text', () => {
-    expect(scoreConsistency('We have 100 users on the platform.')).toBe(100);
-  });
-
-  test('deducts for contradicting numbers', () => {
-    const bad =
-      'We have 100 users on the platform. Currently 500 users are active.';
-    expect(scoreConsistency(bad)).toBeLessThan(100);
   });
 });
 
@@ -228,41 +197,10 @@ describe('runRubric', () => {
   });
 
   test('score is 100 when all checks pass', () => {
-    // Create a repo that passes every check
-    dir = makeTempRepo({
-      'README.md': [
-        '# My App',
-        'A great tool for customers who need invoicing automation.',
-        'https://myapp.vercel.app',
-        'Contact: hello@example.com | Demo: https://myapp.vercel.app/demo',
-        '## Market',
-        'Competitors: X, Y, Z. TAM: $10B.',
-        '## License',
-        'MIT',
-      ].join('\n'),
-      LICENSE: 'MIT',
-      'FUNDING.md':
-        DOCS.funding,
-      'ROADMAP.md': DOCS.roadmap,
-      'RISKS.md': DOCS.risks,
-      'COMPARABLES.md': DOCS.comps,
-      'SECURITY.md': '# Security\nReport to security@example.com',
-      'CONTRIBUTING.md': DOCS.contributing,
-      'CHANGELOG.md': DOCS.changelog,
-      'ARCHITECTURE.md': DOCS.architecture,
-      'package.json': JSON.stringify({ scripts: { test: 'jest' } }),
-    });
-    const { findFile, readFile, listFiles } = require('../src/core/loader');
-    const ctx = {
-      repoRoot: dir,
-      files: listFiles(dir),
-      readFile: (f) => readFile(dir, f),
-      findFile: (f) => findFile(dir, f),
-    };
-    const { score: rubricScore } = runRubric(ctx);
-    // git-activity and contributor-count will fail (not a git repo)
-    // but all other checks should pass
-    expect(rubricScore).toBeGreaterThan(80);
+    dir = makeTempRepo(COMPLETE);
+    const report = score(dir);
+    expect(report.coverage.checks.filter((c) => !c.pass).map((c) => c.id)).toEqual([]);
+    expect(report.scores.artifactsScore).toBe(100);
   });
 
   test('multi-language test detection: Python', () => {
@@ -275,7 +213,7 @@ describe('runRubric', () => {
       findFile: (f) => findFile(dir, f),
     };
     const { checks } = runRubric(ctx);
-    expect(checks.find((c) => c.id === 'tests-or-ci').pass).toBe(true);
+    expect(checks.find((c) => c.id === 'tests').pass).toBe(true);
   });
 
   test('multi-language test detection: Go', () => {
@@ -288,7 +226,7 @@ describe('runRubric', () => {
       findFile: (f) => findFile(dir, f),
     };
     const { checks } = runRubric(ctx);
-    expect(checks.find((c) => c.id === 'tests-or-ci').pass).toBe(true);
+    expect(checks.find((c) => c.id === 'tests').pass).toBe(true);
   });
 
   test('deployed-url check detects Vercel URL', () => {
@@ -349,21 +287,6 @@ describe('computeBusiness', () => {
     expect(checks.find((c) => c.id === 'monetization-clarity').pass).toBe(true);
   });
 
-  test('recession-resilience passes when README mentions recurring revenue', () => {
-    dir = makeTempRepo({
-      'README.md': '# App\nRecurring revenue model with high retention.',
-    });
-    const { findFile, readFile, listFiles } = require('../src/core/loader');
-    const ctx = {
-      repoRoot: dir,
-      files: listFiles(dir),
-      readFile: (f) => readFile(dir, f),
-      findFile: (f) => findFile(dir, f),
-    };
-    const { checks } = computeBusiness(ctx);
-    expect(checks.find((c) => c.id === 'recession-resilience').pass).toBe(true);
-  });
-
   test('business score is 0 when no signals present', () => {
     dir = makeTempRepo({ 'README.md': '# App\nA tool.' });
     const { findFile, readFile, listFiles } = require('../src/core/loader');
@@ -412,6 +335,7 @@ describe('computeBusiness', () => {
 // lens-report.js
 // ---------------------------------------------------------------------------
 describe('buildLensReport', () => {
+  let dir;
   test('returns report for pre-seed round', () => {
     const checks = { artifacts: [], business: [] };
     const report = buildLensReport('pre-seed', checks);
@@ -429,30 +353,23 @@ describe('buildLensReport', () => {
   });
 
   test('round score is 100 when all required/expected/bonus checks pass', () => {
-    // pre-seed required: readme-exists, readme-oneliner, contact-team, audience-customer
-    // pre-seed expected: readme-demo, deployed-url, license, tests-or-ci, git-activity
-    // pre-seed bonus: funding-or-roadmap, monetization-clarity, market-evidence
-    const allChecks = [
-      ...[
-        'readme-exists',
-        'readme-oneliner',
-        'contact-team',
-        'audience-customer',
-        'readme-demo',
-        'deployed-url',
-        'license',
-        'tests-or-ci',
-        'git-activity',
-        'funding-or-roadmap',
-        'monetization-clarity',
-        'market-evidence',
-      ].map((id) => ({ id, pass: true })),
-    ];
-    const report = buildLensReport('pre-seed', {
-      artifacts: allChecks,
-      business: [],
-    });
-    expect(report.roundScore).toBe(100);
+    const { ROUND_CHECKLISTS } = require('../src/core/lens-report');
+    for (const [round, list] of Object.entries(ROUND_CHECKLISTS)) {
+      const all = [...list.required, ...list.expected, ...list.bonus];
+      expect(new Set(all).size).toBe(all.length);
+      const report = buildLensReport(round, { momentum: all.map((id) => ({ id, pass: true })) });
+      expect(report.roundScore).toBe(100);
+    }
+  });
+
+  test('every check a round list names exists', () => {
+    const { ROUND_CHECKLISTS } = require('../src/core/lens-report');
+    dir = makeTempRepo({ 'README.md': '# x' });
+    const r = score(dir);
+    const ids = new Set([...r.coverage.checks, ...r.momentum.checks, ...r.business.checks].map((c) => c.id));
+    for (const list of Object.values(ROUND_CHECKLISTS))
+      for (const id of [...list.required, ...list.expected, ...list.bonus]) expect(ids).toContain(id);
+    cleanupDir(dir);
   });
 
   test('missing items are sorted required > expected > bonus', () => {
@@ -475,15 +392,14 @@ describe('buildLensReport', () => {
 describe('getFixPlan', () => {
   test('returns templates for missing checks', () => {
     const missing = [
-      { id: 'funding-or-roadmap', label: 'Funding', reason: 'missing' },
-      { id: 'risks-honest', label: 'Risks', reason: 'missing' },
+      { id: 'roadmap', label: 'Roadmap', reason: 'missing' },
+      { id: 'releases', label: 'Releases', reason: 'missing' },
       { id: 'security', label: 'Security', reason: 'missing' },
     ];
     const plan = getFixPlan(missing);
     const files = plan.map((p) => p.file);
-    expect(files).toContain('FUNDING.md');
     expect(files).toContain('ROADMAP.md');
-    expect(files).toContain('RISKS.md');
+    expect(files).toContain('CHANGELOG.md');
     expect(files).toContain('SECURITY.md');
   });
 
@@ -514,7 +430,7 @@ describe('score (integration)', () => {
     expect(report).toHaveProperty('lens');
     expect(report).toHaveProperty('coverage.checks');
     expect(report).toHaveProperty('business.checks');
-    expect(report).toHaveProperty('quality.dimensions');
+    expect(report).toHaveProperty('momentum.checks');
     expect(report).toHaveProperty('lensReport');
     expect(report).toHaveProperty('fixDeltas');
   });
@@ -605,9 +521,9 @@ describe('toMarkdown', () => {
     expect(typeof md).toBe('string');
     expect(md).toMatch(/Fundscore/);
     expect(md).toMatch(/Overall Score/);
-    expect(md).toMatch(/Artifacts/);
-    expect(md).toMatch(/Business Viability/);
-    expect(md).toMatch(/Quality/);
+    expect(md).toMatch(/Product and trust/);
+    expect(md).toMatch(/Team and momentum/);
+    expect(md).toMatch(/Business/);
     expect(md).toMatch(/Asterisk/);
   });
 
@@ -640,10 +556,10 @@ describe('toSummary', () => {
   });
 });
 
-describe('evidence integrity regressions (model v2)', () => {
+describe('evidence integrity regressions', () => {
   let dir;
   afterEach(() => { if (dir) cleanupDir(dir); dir = null; });
-  const checks = report => Object.fromEntries([...report.coverage.checks, ...report.business.checks].map(c => [c.id, c]));
+  const checks = report => Object.fromEntries([...report.coverage.checks, ...report.momentum.checks, ...report.business.checks].map(c => [c.id, c]));
 
   test('documentation about scoring does not score its own terminology', () => {
     dir = makeTempRepo({'README.md': [
@@ -667,7 +583,7 @@ describe('evidence integrity regressions (model v2)', () => {
       'ROADMAP.md': '# Roadmap\nQ2: 1000 customers.',
     });
     const c = checks(score(dir));
-    for (const id of ['traction-evidence','recession-resilience','pricing-power','monetization-clarity']) {
+    for (const id of ['traction-evidence','monetization-clarity']) {
       expect(c[id].pass).toBe(false);
     }
   });
@@ -676,12 +592,10 @@ describe('evidence integrity regressions (model v2)', () => {
     dir = makeTempRepo({
       'README.md': '# App\nWe build invoicing tools.',
       'docs/METRICS.md': '# Metrics\nWe have 500 active users.\n85% customer retention.',
-      'docs/RISKS.md': '# Risks\nContingency: pivot to enterprise.',
     });
     const c = checks(score(dir));
     expect(c['traction-evidence']).toMatchObject({pass:true,status:'documented',evidence:['docs/METRICS.md']});
     expect(c['traction-evidence'].evidenceDetails[0]).toMatchObject({file:'docs/METRICS.md',line:2});
-    expect(c['contingency-depth']).toMatchObject({pass:true,evidence:['docs/RISKS.md']});
   });
 
   test('a generic URL or badges are not a demo or a deployment', () => {
@@ -701,41 +615,42 @@ describe('evidence integrity regressions (model v2)', () => {
   test('CI and dependency scanning files are visible', () => {
     dir = makeTempRepo({'.github/workflows/ci.yml':'name: CI\njobs:\n  test:\n    steps:\n      - run: npm test', '.github/dependabot.yml':'version: 2'});
     const c = checks(score(dir));
-    expect(c['tests-or-ci']).toMatchObject({pass:true,evidence:['.github/workflows/ci.yml']});
+    expect(c.ci).toMatchObject({pass:true,evidence:['.github/workflows/ci.yml']});
     expect(c.security).toMatchObject({pass:true,evidence:['.github/dependabot.yml']});
   });
 
-  test('planning and market research are recognized; generic architecture runbooks are not', () => {
+  test('a plan with phases counts as a roadmap; generic architecture runbooks are not', () => {
     dir = makeTempRepo({
       'PLAN.md':'# Plan\n## Phase 1: launch',
-      'RESEARCH.md':'# Research\n## I. The competitive landscape\nNamed competitors.',
       'docs/ARCHITECTURE-RECOVERY-PROTOCOL.md':'# Generic protocol',
     });
     const c = checks(score(dir));
-    expect(c['funding-or-roadmap'].pass).toBe(true);
-    expect(c['market-comps'].pass).toBe(true);
+    expect(c.roadmap.pass).toBe(true);
     expect(c.architecture.pass).toBe(false);
   });
 
   test('solo founder is not penalized for multiple contributors', () => {
     dir = makeTempRepo({'README.md':'# App\nI am a solo founder building an invoicing app.'});
     const report = score(dir);
-    expect(checks(report)['contributor-count'].status).toBe('not_applicable');
-    expect(report.fixDeltas.some(x => x.id === 'contributor-count')).toBe(false);
+    expect(checks(report)['active-team'].status).toBe('not_applicable');
+    expect(checks(report)['growing-team'].status).toBe('not_applicable');
+    expect(report.fixDeltas.some(x => /team/.test(x.id))).toBe(false);
   });
 
   test('missing Git history is unavailable, not a recommendation to manufacture activity', () => {
     dir = makeTempRepo({'README.md':'# App'});
     const report = score(dir);
-    expect(checks(report)['git-activity'].status).toBe('unavailable');
-    expect(report.fixDeltas.some(x => x.id === 'git-activity')).toBe(false);
+    expect(checks(report)['steady-work'].status).toBe('unavailable');
+    expect(report.fixDeltas.some(x => x.id === 'steady-work')).toBe(false);
+    expect(toSummary(report)).toMatch(/Git history is not available/);
   });
 
   test('fix deltas match normalized dimension weights and cannot exceed remaining headroom', () => {
-    dir = makeTempRepo({'README.md':'# App', '.fundscore.yml':'scoring:\n  artifactsWeight: 5\n  businessWeight: 3\n  qualityWeight: 2'});
+    dir = makeTempRepo({'README.md':'# App', '.fundscore.yml':'scoring:\n  artifactsWeight: 5\n  momentumWeight: 3\n  businessWeight: 2'});
     const r = score(dir);
-    expect(r.scores.weights).toEqual({artifacts:0.5,business:0.3,quality:0.2});
-    expect(r.fixDeltas.find(x => x.id === 'funding-or-roadmap').delta).toBeCloseTo(50 * 9 / 95, 2);
+    expect(r.scores.weights).toEqual({artifacts:0.5,momentum:0.3,business:0.2});
+    const total = r.coverage.checks.reduce((sum, c) => sum + c.weight, 0);
+    expect(r.fixDeltas.find(x => x.id === 'roadmap').delta).toBeCloseTo(50 * 2 / total, 2);
     expect(r.fixDeltas.reduce((sum,x) => sum+x.delta,0)).toBeLessThanOrEqual(100-r.scores.overallScore+0.15);
   });
 
@@ -747,7 +662,7 @@ describe('evidence integrity regressions (model v2)', () => {
   });
 
   test('missing configured required checks override a permissive score threshold', () => {
-    dir = makeTempRepo({'README.md':'# App', '.fundscore.yml':'required:\n  funding-or-roadmap: true\nthresholds:\n  warn: 1\n  fail: 0'});
+    dir = makeTempRepo({'README.md':'# App', '.fundscore.yml':'required:\n  roadmap: true\nthresholds:\n  warn: 1\n  fail: 0'});
     expect(score(dir).status).toBe('fail');
   });
 
@@ -772,15 +687,15 @@ describe('evidence integrity regressions (model v2)', () => {
     git(['add','README.md']);
     git(['-c','user.name=Test','-c','user.email=test@example.com','commit','-m','second']);
     execFileSync('git',['clone','--depth','1','file://'+source,clone],{stdio:'ignore'});
-    expect(checks(score(clone))['git-activity'].status).toBe('unavailable');
-    expect(checks(score(source))['git-activity'].reason).toMatch(/2 commits/);
+    expect(checks(score(clone))['recent-pace'].status).toBe('unavailable');
+    expect(checks(score(source))['recent-pace'].reason).toMatch(/2 commits/);
   });
 });
 
 describe('substance: paperwork alone cannot pass', () => {
   let dir;
   afterEach(() => { if (dir) cleanupDir(dir); dir = null; });
-  const checks = report => Object.fromEntries(report.coverage.checks.map(c => [c.id, c]));
+  const checks = report => Object.fromEntries([...report.coverage.checks, ...report.momentum.checks, ...report.business.checks].map(c => [c.id, c]));
   const shell = {
     'README.md': [
       '# Nothing',
@@ -802,7 +717,7 @@ describe('substance: paperwork alone cannot pass', () => {
     expect(r.status).toBe('fail');
     expect(r.scores.overallScore).toBeLessThanOrEqual(25);
     expect(r.product.present).toBe(false);
-    for (const id of ['funding-or-roadmap', 'risks-honest', 'license', 'tests-or-ci', 'security', 'changelog', 'contributing', 'architecture']) {
+    for (const id of ['roadmap', 'license', 'tests', 'ci', 'security', 'releases', 'contributing', 'architecture', 'contact-route', 'readme-start', 'community-channel']) {
       expect([id, checks(r)[id].pass]).toEqual([id, false]);
     }
     expect(r.fixDeltas.find(f => f.id === 'product-present')).toBeDefined();
@@ -838,17 +753,131 @@ describe('substance: paperwork alone cannot pass', () => {
   test('unedited scaffolds earn nothing until they are filled in', () => {
     const { TEMPLATES } = require('../src/core/templates');
     dir = makeTempRepo({ 'src/app.js': app });
-    for (const f of ['FUNDING.md', 'ROADMAP.md', 'RISKS.md', 'SECURITY.md', 'COMPARABLES.md']) fs.writeFileSync(path.join(dir, f), TEMPLATES[f](dir));
+    for (const f of ['ROADMAP.md', 'SECURITY.md']) fs.writeFileSync(path.join(dir, f), TEMPLATES[f](dir));
     let c = checks(score(dir));
-    for (const id of ['funding-or-roadmap', 'risks-honest', 'security', 'market-comps']) expect([id, c[id].pass]).toEqual([id, false]);
-    expect(c['risks-honest'].reason).toMatch(/almost no content/);
-    fs.writeFileSync(path.join(dir, 'RISKS.md'), DOCS.risks);
+    for (const id of ['roadmap', 'security']) expect([id, c[id].pass]).toEqual([id, false]);
+    expect(c.roadmap.reason).toMatch(/almost no content/);
+    fs.writeFileSync(path.join(dir, 'ROADMAP.md'), DOCS.roadmap);
     c = checks(score(dir));
-    expect(c['risks-honest'].pass).toBe(true);
+    expect(c.roadmap.pass).toBe(true);
   });
 
   test('the npm default test script is not a test', () => {
     dir = makeTempRepo({ 'package.json': JSON.stringify({ scripts: { test: 'echo "Error: no test specified" && exit 1' } }) });
-    expect(checks(score(dir))['tests-or-ci'].pass).toBe(false);
+    expect(checks(score(dir)).tests.pass).toBe(false);
+  });
+});
+
+describe('team and momentum (model v3)', () => {
+  let dir;
+  afterEach(() => { if (dir) cleanupDir(dir); dir = null; });
+  const checks = (report) => Object.fromEntries([...report.coverage.checks, ...report.momentum.checks, ...report.business.checks].map((c) => [c.id, c]));
+  const person = (name, email = name.replace(/\W/g, '') + '@example.com') => ({ name, email });
+
+  // commits: [[days before asOf, name, email], ...]
+  function repoWithHistory(commits, files = {}) {
+    const { execFileSync } = require('child_process');
+    const repo = makeTempRepo({ 'README.md': '# App\nA real application for small teams.', ...files });
+    const git = (args, env) => execFileSync('git', args, { cwd: repo, stdio: 'ignore', env: { ...process.env, ...env } });
+    git(['init']);
+    git(['add', '.']);
+    for (const [days, name, email] of commits) {
+      const date = new Date(Date.parse('2026-06-01T12:00:00Z') - days * 86400000).toISOString();
+      git(['-c', `user.name=${name}`, '-c', `user.email=${email || name.replace(/\W/g, '') + '@example.com'}`, 'commit', '--allow-empty', '-m', 'work', '--no-gpg-sign'], { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date });
+    }
+    return repo;
+  }
+
+  test('steady weeks count, one busy day does not', () => {
+    dir = repoWithHistory(Array.from({ length: 9 }, (_, i) => [(8 - i) * 7 + 1, 'Ada']));
+    expect(checks(score(dir, { asOf: '2026-06-02' }))['steady-work'].pass).toBe(true);
+    cleanupDir(dir);
+    dir = repoWithHistory(Array.from({ length: 55 }, () => [2, 'Ada']));
+    const c = checks(score(dir, { asOf: '2026-06-02' }));
+    expect(c['steady-work'].pass).toBe(false);
+    expect(c['recent-pace'].pass).toBe(true);
+  }, 20000);
+
+  test('asOf ignores later commits and rejects a bad date', () => {
+    dir = repoWithHistory([[200, 'Ada'], [1, 'Ada']]);
+    expect(checks(score(dir, { asOf: '2026-01-01' }))['recent-pace'].reason).toMatch(/^1 commits/);
+    expect(() => score(dir, { asOf: 'someday' })).toThrow(/Invalid asOf/);
+  });
+
+  test('one person with several names is one person; bots and agents are none', () => {
+    const same = [person('Ada', 'a@x.com'), person('ada99', 'a@x.com'), person('ada99', 'b@y.com')];
+    expect(countPeople(same)).toBe(1);
+    expect(countPeople([...same, person('Grace')], [same[0], same[2]])).toBe(1);
+    for (const p of [person('dependabot[bot]'), person('Claude', 'noreply@anthropic.com'), person('Cursor Agent', 'cursoragent@cursor.com')]) expect(isPerson(p)).toBe(false);
+    for (const p of [person('Devin Booker'), person('Claude Monet'), person('Jules Verne')]) expect(isPerson(p)).toBe(true);
+  });
+
+  test('a folder inside another repo does not borrow its history', () => {
+    dir = repoWithHistory([[1, 'Ada']], { 'packages/app/README.md': '# App' });
+    expect(checks(score(path.join(dir, 'packages/app')))['recent-pace'].status).toBe('unavailable');
+  });
+
+  test('a chat invite counts, a badge or a code repo does not', () => {
+    const at = (text) => {
+      const repo = makeTempRepo({ 'README.md': '# App\n' + text });
+      const result = checks(score(repo))['community-channel'].pass;
+      cleanupDir(repo);
+      return result;
+    };
+    expect(at('<a href="https://discord.gg/abc">Chat</a>')).toBe(true);
+    expect(at('[Discussions](https://github.com/acme/app/discussions)')).toBe(true);
+    expect(at('![chat](https://img.shields.io/discord/123)')).toBe(false);
+    expect(at('Uses https://github.com/slack/bolt')).toBe(false);
+    expect(at('```\nhttps://discord.gg/abc\n```')).toBe(false);
+  });
+});
+
+describe('checks retuned in model v3', () => {
+  const one = (files) => {
+    const repo = makeTempRepo(files);
+    const r = score(repo);
+    cleanupDir(repo);
+    return Object.fromEntries([...r.coverage.checks, ...r.momentum.checks, ...r.business.checks].map((c) => [c.id, c.pass]));
+  };
+
+  test('a product picture counts, a logo or badge does not', () => {
+    expect(one({ 'README.md': '# A\n![Logo](logo.png) ![ci](https://img.shields.io/x.svg)' })['readme-demo']).toBe(false);
+    expect(one({ 'README.md': '# A\n<img width="600" src="docs/board.png">' })['readme-demo']).toBe(true);
+  });
+
+  test('getting started needs a command, not just a heading', () => {
+    expect(one({ 'README.md': '# A\n## Installation\nComing soon.' })['readme-start']).toBe(false);
+    expect(one({ 'README.md': '# A\n## Installation\n```\nnpm install a\n```' })['readme-start']).toBe(true);
+  });
+
+  test('a source-available license is a license but not an open one', () => {
+    const c = one({ 'README.md': '# A', LICENSE: 'Business Source License 1.1\nLicensor: A. Change License: Apache License, Version 2.0' });
+    expect([c.license, c['open-license']]).toEqual([true, false]);
+  });
+
+  test('a pricing page, an app link and an email are explicit; the words alone are not', () => {
+    const said = one({ 'README.md': '# A\nPricing and cloud and contact.' });
+    const shown = one({ 'README.md': '# A\nSee https://acme.dev/pricing or https://app.acme.dev and write to hi@acme.dev' });
+    for (const id of ['monetization-clarity', 'hosted-offer', 'contact-route']) expect([id, said[id], shown[id]]).toEqual([id, false, true]);
+  });
+
+  test('README.rst is read like README.md', () => {
+    expect(one({ 'README.rst': 'App\n===\n\nInvoicing that reminds your customers for you every week.' })['readme-oneliner']).toBe(true);
+  });
+
+  test('config that names a retired check says so', () => {
+    const repo = makeTempRepo({ 'README.md': '# A', '.fundscore.yml': 'required:\n  tests-or-ci: true\nscoring:\n  qualityWeight: 0.2' });
+    const r = score(repo);
+    cleanupDir(repo);
+    expect(r.notices.join('\n')).toMatch(/tests-or-ci has no effect; replaced by tests and ci/);
+    expect(r.notices.join('\n')).toMatch(/qualityWeight has no effect/);
+    expect(toMarkdown(r)).toMatch(/qualityWeight/);
+  });
+
+  test('momentum weights can be overridden like the others', () => {
+    const repo = makeTempRepo({ 'README.md': '# A' });
+    const ctx = { repoRoot: repo, files: [], readFile: () => null, findFile: () => null };
+    expect(computeMomentum(ctx, { weights: { contributing: 50 } }).checks.find((c) => c.id === 'contributing').weight).toBe(50);
+    cleanupDir(repo);
   });
 });

@@ -38,7 +38,7 @@ const TOOLS = [
     name: 'score_repo',
     description: [
       'Score a GitHub repository for investor readiness (0-100 scale).',
-      'Returns three dimension scores (artifacts, business viability, quality),',
+      'Returns three part scores (product and trust, team and momentum, business),',
       'a round-specific gap analysis, top fixes with score deltas, and missing checks.',
       'The score is a snapshot of repo-readiness signals, not a business valuation.',
       'Auto-saves a snapshot to .fundscore-history/ to build score trajectory over time.',
@@ -58,7 +58,7 @@ const TOOLS = [
     name: 'get_fix_plan',
     description: [
       'Get a scaffold plan for missing investor-readiness docs.',
-      'Returns the list of template files that would be created (FUNDING.md, ROADMAP.md, RISKS.md, etc.),',
+      'Returns the list of template files that would be created (ROADMAP.md, SECURITY.md, CONTRIBUTING.md, CHANGELOG.md),',
       'which checks each file would fix, and the score delta for each fix.',
       'Read-only — does not write any files.',
     ].join(' '),
@@ -77,7 +77,7 @@ const TOOLS = [
     name: 'apply_fixes',
     description: [
       'Create template files for missing investor-readiness docs.',
-      'Generates scaffold templates (FUNDING.md, ROADMAP.md, RISKS.md, SECURITY.md, etc.)',
+      'Generates scaffold templates (ROADMAP.md, SECURITY.md, CONTRIBUTING.md, CHANGELOG.md)',
       'that the founder can fill in. Use dryRun=true to preview without writing.',
       'Never overwrites a file that has text in it; force=true replaces empty ones.',
     ].join(' '),
@@ -143,18 +143,19 @@ function buildAgentReport(report) {
     lens,
     lensReport,
     coverage,
+    momentum,
     business,
     fixDeltas,
     status,
     thresholds,
   } = report;
 
-  const missingChecks = [...coverage.checks, ...business.checks]
+  const missingChecks = [...coverage.checks, ...momentum.checks, ...business.checks]
     .filter((c) => !c.pass && c.status !== 'not_applicable' && c.weight > 0)
     .map((c) => ({
       id: c.id,
       label: c.label,
-      dimension: coverage.checks.includes(c) ? 'artifacts' : 'business',
+      dimension: coverage.checks.includes(c) ? 'artifacts' : momentum.checks.includes(c) ? 'momentum' : 'business',
       reason: c.reason,
       status: c.status,
       evidence: c.evidence,
@@ -195,8 +196,10 @@ function buildAgentReport(report) {
         passed: business.checks.filter((c) => c.pass).length,
         total: business.checks.length,
       },
-      quality: {
-        score: scores.qualityScore,
+      momentum: {
+        score: scores.momentumScore,
+        passed: momentum.checks.filter((c) => c.pass).length,
+        total: momentum.checks.length,
       },
     },
     round: lensReport
@@ -220,11 +223,13 @@ function buildAgentReport(report) {
       naics: lens.naics,
       confidence: lens.confidence,
     },
-    topFixes: (fixDeltas || []).slice(0, 10).map((f) => ({
+    topFixes: [...(fixDeltas || [])].sort((a, b) => Number(b.actionable !== false) - Number(a.actionable !== false)).slice(0, 10).map((f) => ({
       label: f.label,
       delta: f.delta,
       reason: f.reason,
+      actionable: f.actionable !== false,
     })),
+    notices: report.notices || [],
     evidenceChecks: business.checks.map(c => ({id: c.id, status: c.status, evidenceDetails: c.evidenceDetails})),
     missingChecks,
     snapshotSaved: false, // updated by caller
@@ -245,7 +250,7 @@ function handleScoreRepo(args) {
 function handleGetFixPlan(args) {
   const repoRoot = resolveRepoPath(args?.repoPath);
   const report = score(repoRoot);
-  const allChecks = [...report.coverage.checks, ...report.business.checks];
+  const allChecks = [...report.coverage.checks, ...report.momentum.checks, ...report.business.checks];
   const missing = allChecks.filter((c) => !c.pass);
   const fixPlan = getFixPlan(missing);
 
@@ -282,7 +287,7 @@ function handleApplyFixes(args) {
   const force = args?.force === true;
 
   const report = score(repoRoot);
-  const allChecks = [...report.coverage.checks, ...report.business.checks];
+  const allChecks = [...report.coverage.checks, ...report.momentum.checks, ...report.business.checks];
   const missing = allChecks.filter((c) => !c.pass);
   const fixPlan = getFixPlan(missing);
 

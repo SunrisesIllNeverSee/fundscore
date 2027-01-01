@@ -1,7 +1,7 @@
 {
   "name": "fundscore",
-  "version": "0.2.0",
-  "description": "Lighthouse for repos — deterministic investor-readiness scoring (artifacts + business viability + quality), CLI + GitHub Action",
+  "version": "0.3.0",
+  "description": "Lighthouse for repos — deterministic investor-readiness scoring (product, momentum and business), tuned on companies that raised, CLI + GitHub Action",
   "mcpName": "io.github.SunrisesIllNeverSee/fundscore",
   "main": "src/core/index.js",
   "bin": {

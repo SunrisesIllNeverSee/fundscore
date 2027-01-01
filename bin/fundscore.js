@@ -14,6 +14,8 @@ const commands = new Set();
 
 // Parse --fail-below <n>
 let failBelow = null;
+// Parse --as-of <YYYY-MM-DD>: count activity back from that date
+let asOf;
 let skipNext = false;
 const positional = [];
 
@@ -26,6 +28,11 @@ for (let i = 0; i < args.length; i++) {
   if (arg === '--fail-below') {
     if (args[i + 1] !== undefined) {
       failBelow = parseFloat(args[i + 1]);
+      skipNext = true;
+    }
+  } else if (arg === '--as-of') {
+    if (args[i + 1] !== undefined) {
+      asOf = args[i + 1];
       skipNext = true;
     }
   } else if (arg.startsWith('--')) {
@@ -52,13 +59,13 @@ if (commands.has('fix')) {
   // --fix mode: generate scaffold templates for missing docs
   let report;
   try {
-    report = score(repoRoot);
+    report = score(repoRoot, { asOf });
   } catch (err) {
     process.stderr.write(`fundscore error: ${err.message}\n`);
     process.exit(1);
   }
 
-  const allChecks = [...report.coverage.checks, ...report.business.checks];
+  const allChecks = [...report.coverage.checks, ...report.momentum.checks, ...report.business.checks];
   const missing = allChecks.filter((c) => !c.pass);
   const fixPlan = getFixPlan(missing);
 
@@ -125,7 +132,7 @@ if (commands.has('history')) {
     // Save current report to history
     let report;
     try {
-      report = score(repoRoot);
+      report = score(repoRoot, { asOf });
     } catch (err) {
       process.stderr.write(`fundscore error: ${err.message}\n`);
       process.exit(1);
@@ -164,7 +171,7 @@ if (commands.has('history')) {
 
   process.stdout.write('fundscore history\n\n');
   process.stdout.write(
-    '  Date                     Score    Artifacts  Business  Quality   Round       Model\n',
+    '  Date                       Score    Product Momentum Business   Round     Model\n',
   );
   process.stdout.write(
     '  ───────────────────────────────────────────────────────────────────────────\n',
@@ -180,10 +187,11 @@ if (commands.has('history')) {
       const overall = (data.scores?.overallScore ?? 0).toFixed(1).padStart(6);
       const art = (data.scores?.artifactsScore ?? 0).toFixed(1).padStart(8);
       const biz = (data.scores?.businessScore ?? 0).toFixed(1).padStart(8);
-      const qual = (data.scores?.qualityScore ?? 0).toFixed(1).padStart(8);
+      // Models before v3 had no momentum part.
+      const mom = (data.scores?.momentumScore?.toFixed(1) ?? '-').padStart(8);
       const round = data.lens?.round || 'unknown';
       process.stdout.write(
-        `  ${date}   ${overall}   ${art}   ${biz}   ${qual}   ${round}   v${data.scoringVersion || 1}\n`,
+        `  ${date}   ${overall}   ${art} ${mom} ${biz}   ${round}   v${data.scoringVersion || 1}\n`,
       );
     } catch {
       /* skip corrupt files */
@@ -225,7 +233,7 @@ if (commands.has('badge')) {
   // badge command: output SVG badge
   let report;
   try {
-    report = score(repoRoot);
+    report = score(repoRoot, { asOf });
   } catch (err) {
     process.stderr.write(`fundscore error: ${err.message}\n`);
     process.exit(1);
@@ -233,7 +241,7 @@ if (commands.has('badge')) {
 
   const s = report.scores.overallScore;
   const color =
-    s >= 70 ? '#4c1' : s >= 50 ? '#dfb317' : s >= 30 ? '#e05d44' : '#9f9f9f';
+    report.status === 'pass' ? '#4c1' : report.status === 'warn' ? '#dfb317' : '#e05d44';
   const label = 'fundscore';
   const value = `${s.toFixed(0)}/100`;
   const labelWidth = 70;
@@ -290,7 +298,7 @@ if (commands.has('mcp')) {
 
   let report;
   try {
-    report = score(repoRoot);
+    report = score(repoRoot, { asOf });
   } catch (err) {
     process.stderr.write(`fundscore error: ${err.message}\n`);
     process.exit(1);

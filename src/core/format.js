@@ -1,5 +1,14 @@
 'use strict';
 
+const PARTS = [
+  ['artifacts', 'Product and trust', 'coverage'],
+  ['momentum', 'Team and momentum', 'momentum'],
+  ['business', 'Business', 'business'],
+];
+
+const tableIcon = (c) =>
+  c.status === 'not_applicable' ? 'N/A' : c.status === 'unavailable' ? 'Unknown' : c.pass ? '✅' : c.required ? '❌' : '⚠️';
+
 /**
  * Format a fundscore report as a Markdown string.
  * @param {object} report
@@ -11,9 +20,6 @@ function toMarkdown(report) {
     lensReport,
     scores,
     status,
-    coverage,
-    business,
-    quality,
     generatedAt,
     fixDeltas,
   } = report;
@@ -43,15 +49,8 @@ function toMarkdown(report) {
   lines.push('');
   lines.push('| Dimension | Score | Weight |');
   lines.push('|-----------|-------|--------|');
-  lines.push(
-    `| Artifacts | ${scores.artifactsScore.toFixed(1)}/100 | ${Math.round(scores.weights.artifacts * 100)}% |`,
-  );
-  lines.push(
-    `| Business Viability | ${scores.businessScore.toFixed(1)}/100 | ${Math.round(scores.weights.business * 100)}% |`,
-  );
-  lines.push(
-    `| Quality | ${scores.qualityScore.toFixed(1)}/100 | ${Math.round(scores.weights.quality * 100)}% |`,
-  );
+  for (const [key, label] of PARTS)
+    lines.push(`| ${label} | ${scores[key + 'Score'].toFixed(1)}/100 | ${Math.round(scores.weights[key] * 100)}% |`);
   lines.push('');
 
   // Investor lens
@@ -73,7 +72,7 @@ function toMarkdown(report) {
     lines.push('');
     lines.push(`> ${lensReport.description}`);
     lines.push('');
-    lines.push(`> Illustrative round range (not a verified check size): ${lensReport.checkSize}`);
+    lines.push(`> Typical size of this round (published medians, not your check size): ${lensReport.checkSize}`);
     lines.push('');
 
     const catLine = (label, data) => {
@@ -93,51 +92,35 @@ function toMarkdown(report) {
     lines.push('');
   }
 
-  // Artifacts breakdown
-  lines.push('### 📋 Artifacts (Coverage Checks)');
-  lines.push('');
-  lines.push('| # | Check | Weight | Status | Notes |');
-  lines.push('|---|-------|--------|--------|-------|');
-  coverage.checks.forEach((c, i) => {
-    const icon = c.status === 'not_applicable' ? 'N/A' : c.status === 'unavailable' ? 'Unknown' : c.pass ? '✅' : c.required ? '❌' : '⚠️';
-    const evidence = c.evidenceDetails?.length ? c.evidenceDetails.map(e => e.file + ':' + e.line).join(', ') : c.evidence.length ? c.evidence.join(', ') : '—';
-    lines.push(
-      `| ${i + 1} | ${c.label} | ${c.weight} | ${icon} | ${c.reason} \`${evidence}\` |`,
-    );
-  });
-  lines.push('');
-
-  // Business viability breakdown
-  lines.push('### 💰 Business Viability (Documented Claims; Not Verified)');
-  lines.push('');
-  lines.push('| # | Check | Weight | Status | Notes |');
-  lines.push('|---|-------|--------|--------|-------|');
-  business.checks.forEach((c, i) => {
-    const icon = c.status === 'not_applicable' ? 'N/A' : c.status === 'unavailable' ? 'Unknown' : c.pass ? '✅' : c.required ? '❌' : '⚠️';
-    const evidence = c.evidenceDetails?.length ? c.evidenceDetails.map(e => e.file + ':' + e.line).join(', ') : c.evidence.length ? c.evidence.join(', ') : '—';
-    lines.push(
-      `| ${i + 1} | ${c.label} | ${c.weight} | ${icon} | ${c.reason} \`${evidence}\` |`,
-    );
-  });
-  lines.push('');
-
-  // Quality breakdown
-  lines.push('### 🧠 Quality (Heuristic)');
-  lines.push('');
-  lines.push('| Dimension | Score | Weight |');
-  lines.push('|-----------|-------|--------|');
-  for (const [, dim] of Object.entries(quality.dimensions)) {
-    lines.push(`| ${dim.label} | ${dim.score}/100 | ${dim.weight} |`);
+  for (const [key, label, field] of PARTS) {
+    lines.push(`### ${label}${key === 'business' ? ' (documented claims, not verified)' : ''}`);
+    lines.push('');
+    lines.push('| # | Check | Weight | Status | Notes |');
+    lines.push('|---|-------|--------|--------|-------|');
+    report[field].checks.forEach((c, i) => {
+      const evidence = c.evidenceDetails?.length
+        ? c.evidenceDetails.map((e) => e.file + ':' + e.line).join(', ')
+        : c.evidence.length ? c.evidence.join(', ') : '—';
+      lines.push(`| ${i + 1} | ${c.label} | ${c.weight} | ${tableIcon(c)} | ${c.reason} \`${evidence}\` |`);
+    });
+    lines.push('');
   }
-  lines.push('');
+
+  for (const notice of report.notices || []) lines.push(`> ${notice}`, '');
 
   // Fix recommendations with score deltas
-  if (fixDeltas && fixDeltas.length > 0) {
+  const fixes = (fixDeltas || []).filter((f) => f.actionable !== false);
+  const slow = (fixDeltas || []).filter((f) => f.actionable === false);
+  if (fixes.length > 0) {
     lines.push('### 📌 Recommended Fixes (isolated score impact, other checks unchanged)');
     lines.push('');
-    fixDeltas.slice(0, 10).forEach((f, i) => {
+    fixes.slice(0, 10).forEach((f, i) => {
       lines.push(`${i + 1}. **${f.label}** (+${f.delta} pts) — ${f.reason}`);
     });
+    lines.push('');
+  }
+  if (slow.length > 0) {
+    lines.push(`**Takes people and weeks:** ${slow.map((f) => `${f.label} (+${f.delta} pts)`).join('; ')}.`);
     lines.push('');
   }
 
@@ -155,13 +138,12 @@ function toMarkdown(report) {
  * @returns {string}
  */
 function toSummary(report) {
-  const { scores, status, coverage, business, lensReport } = report;
+  const { scores, status, lensReport } = report;
   const statusLabel =
     status === 'pass' ? '✅ PASS' : status === 'warn' ? '⚠️  WARN' : '❌ FAIL';
-  const passed = coverage.checks.filter((c) => c.pass && c.weight > 0).length;
-  const total = coverage.checks.filter(c => c.weight > 0 && c.status !== 'not_applicable').length;
-  const bizPassed = business.checks.filter((c) => c.pass).length;
-  const bizTotal = business.checks.length;
+  const scored = (checks) => checks.filter((c) => c.weight > 0 && c.status !== 'not_applicable');
+  const line = (label, key, checks) =>
+    `  ${label.padEnd(9)}: ${scores[key].toFixed(1)}/100  (${scored(checks).filter((c) => c.pass).length}/${scored(checks).length} checks)`;
 
   const lines = [
     `fundscore ${statusLabel}`,
@@ -169,25 +151,30 @@ function toSummary(report) {
     ...(report.product?.present === false
       ? ['  Product  : none found, score capped']
       : []),
-    `  Artifacts: ${scores.artifactsScore.toFixed(1)}/100  (${passed}/${total} checks)`,
-    `  Business : ${scores.businessScore.toFixed(1)}/100  (${bizPassed}/${bizTotal} checks)`,
-    `  Quality  : ${scores.qualityScore.toFixed(1)}/100`,
+    line('Product', 'artifactsScore', report.coverage.checks),
+    line('Momentum', 'momentumScore', report.momentum.checks),
+    line('Business', 'businessScore', report.business.checks),
   ];
+  if (report.momentum.checks.some((c) => c.status === 'unavailable'))
+    lines.push('  Git history is not available here, so team and activity earn nothing. Run on a full clone.');
 
   if (lensReport) {
     lines.push(
-      `  Round    : ${lensReport.round} → ${lensReport.roundScore}/100  (check size: ${lensReport.checkSize})`,
+      `  Round    : ${lensReport.round} → ${lensReport.roundScore}/100  (typical round: ${lensReport.checkSize})`,
     );
   }
 
   // Top fixes with score deltas
-  if (report.fixDeltas && report.fixDeltas.length > 0) {
+  const fixes = (report.fixDeltas || []).filter((f) => f.actionable !== false);
+  if (fixes.length > 0) {
     lines.push('');
     lines.push('  Top fixes (by score impact):');
-    report.fixDeltas.slice(0, 5).forEach((f) => {
+    fixes.slice(0, 5).forEach((f) => {
       lines.push(`    +${f.delta.toFixed(1)} pts  ${f.label}`);
     });
   }
+
+  for (const notice of report.notices || []) lines.push('', `  Note: ${notice}`);
 
   return lines.join('\n');
 }

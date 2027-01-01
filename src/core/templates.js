@@ -13,35 +13,6 @@ function repoName(repoRoot) {
 }
 
 const TEMPLATES = {
-  'FUNDING.md': (repoRoot) => {
-    const name = repoName(repoRoot);
-    return `# ${name} — Funding
-
-## Round
-<!-- pre-seed | seed | series-a | grant -->
-
-## Check Size
-<!-- e.g. $500k, $1.5M, $5M -->
-
-## Use of Funds
-- [ ] Engineering
-- [ ] Go-to-market
-- [ ] Operations
-
-## Revenue Model
-<!-- How does ${name} make money? -->
-
-## Traction
-<!-- Current users, revenue, growth metrics -->
-
-## Team
-<!-- Founders, roles, background -->
-
-## Market
-<!-- TAM, SAM, competitors, positioning -->
-`;
-  },
-
   'ROADMAP.md': (repoRoot) => {
     const name = repoName(repoRoot);
     return `# ${name} — Roadmap
@@ -63,30 +34,6 @@ const TEMPLATES = {
 |---------|------|--------|
 | Q1 | | |
 | Q2 | | |
-`;
-  },
-
-  'RISKS.md': (repoRoot) => {
-    const name = repoName(repoRoot);
-    return `# ${name} — Risks & Mitigations
-
-## Technical Risks
-| Risk | Likelihood | Impact | Mitigation |
-|------|-----------|--------|------------|
-| | | | |
-
-## Business Risks
-| Risk | Likelihood | Impact | Mitigation |
-|------|-----------|--------|------------|
-| | | | |
-
-## Market Risks
-| Risk | Likelihood | Impact | Mitigation |
-|------|-----------|--------|------------|
-| | | | |
-
-## Contingency Plan
-<!-- What happens if things go wrong? Runway, pivot options, downside scenarios. -->
 `;
   },
 
@@ -158,37 +105,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 `;
   },
 
-  'COMPARABLES.md': (repoRoot) => {
-    const name = repoName(repoRoot);
-    return `# ${name} — Market & Comparables
-
-## Market Size
-<!-- TAM, SAM, SOM with sources -->
-
-## Competitors
-| Company | Funding | Differentiator | ${name} Advantage |
-|---------|---------|---------------|-------------------|
-| | | | |
-
-## Positioning
-<!-- How is ${name} different? What's the moat? -->
-
-## Growth Rate
-<!-- Market growth rate, CAGR, trends -->
-`;
-  },
 };
 
 /**
  * Map check IDs to the template files that would fix them.
  */
 const CHECK_TO_TEMPLATE = {
-  'funding-or-roadmap': ['FUNDING.md', 'ROADMAP.md'],
-  'risks-honest': ['RISKS.md'],
+  roadmap: ['ROADMAP.md'],
   security: ['SECURITY.md'],
   contributing: ['CONTRIBUTING.md'],
-  changelog: ['CHANGELOG.md'],
-  'market-comps': ['COMPARABLES.md'],
+  releases: ['CHANGELOG.md'],
 };
 
 /**

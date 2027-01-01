@@ -38,6 +38,25 @@ function findFile(repoRoot, filePath) {
   }
 }
 
+const README_NAMES = [
+  'README.md',
+  'README.rst',
+  'README.mdx',
+  'README.txt',
+  'README',
+  '.github/README.md',
+  'docs/README.md',
+];
+
+/** The README GitHub would show, whatever its format. */
+function findReadme(repoRoot) {
+  for (const name of README_NAMES) {
+    const found = findFile(repoRoot, name);
+    if (found) return found;
+  }
+  return null;
+}
+
 /**
  * Recursively list all files in a directory, up to maxDepth.
  * Returns relative paths.
@@ -104,4 +123,4 @@ function loadOverrides(repoRoot) {
   }
 }
 
-module.exports = { readFile, findFile, listFiles, loadOverrides };
+module.exports = { readFile, findFile, findReadme, listFiles, loadOverrides };
