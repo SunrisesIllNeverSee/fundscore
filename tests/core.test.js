@@ -11,7 +11,7 @@ const { computeBusiness } = require('../src/core/business');
 const { buildLensReport } = require('../src/core/lens-report');
 const { computeMomentum } = require('../src/core/momentum');
 const { countPeople, isPerson } = require('../src/core/git');
-const { toMarkdown, toSummary } = require('../src/core/format');
+const { toMarkdown, toSummary, toImprovements } = require('../src/core/format');
 const { getFixPlan } = require('../src/core/templates');
 
 // ---------------------------------------------------------------------------
@@ -43,6 +43,14 @@ const COMPLETE = {
     'Invoicing that reminds your customers so you never have to chase them.',
     '![Dashboard](docs/dashboard.png)',
     'Website: https://myapp.dev',
+    '## What it does',
+    'It reads your open invoices and writes a polite reminder for each one. Setup takes 5 minutes, and a reminder goes out after 7, 14 and 30 days. Every reminder waits for your approval first. Customers can pay from the message, and the invoice closes itself when the money arrives.',
+    '- Reads invoices from a folder or a mailbox, and keeps the original file next to each entry',
+    '- Writes reminders in 12 languages, in the tone that you choose for each customer',
+    '- Shows what is late, what is paid and what is still waiting, on one page',
+    '- Exports everything to a spreadsheet for your accountant at the end of the month',
+    '## Who it is for',
+    'Small firms that send between 10 and 500 invoices a month, and have nobody whose job it is to chase them. It is not a full accounting package. It works next to the one that you already have, and it never changes your books.',
     '## Getting started',
     '```bash',
     'npm install myapp',
@@ -55,6 +63,7 @@ const COMPLETE = {
   'CHANGELOG.md': DOCS.changelog,
   'ARCHITECTURE.md': DOCS.architecture,
   '.github/workflows/ci.yml': 'jobs:\n  test:\n    steps:\n      - run: npm test',
+  'docs/dashboard.png': 'image',
   'src/app.js': 'line();\n'.repeat(10),
   ...Object.fromEntries(
     Array.from({ length: 10 }, (_, i) => [`tests/t${i}.test.js`, 'test("adds", () => { expect(1 + 1).toBe(2); });\n']),
@@ -196,11 +205,15 @@ describe('runRubric', () => {
     expect(rubricScore).toBe(0);
   });
 
-  test('score is 100 when all checks pass', () => {
+  test('a complete repo reaches 100 only when its outside proof holds up', () => {
     dir = makeTempRepo(COMPLETE);
     const report = score(dir);
     expect(report.coverage.checks.filter((c) => !c.pass).map((c) => c.id)).toEqual([]);
-    expect(report.scores.artifactsScore).toBe(100);
+    const open = report.coverage.checks.filter((c) => c.level === 'shown').map((c) => c.id);
+    expect(open).toEqual(['deployed-url', 'documentation', 'ci', 'releases']);
+    expect(report.scores.artifactsScore).toBeLessThan(100);
+    const proofs = Object.fromEntries(open.map((id) => [id, { ok: true, detail: 'Seen.' }]));
+    expect(score(dir, { proofs }).scores.artifactsScore).toBe(100);
   });
 
   test('multi-language test detection: Python', () => {
@@ -594,7 +607,7 @@ describe('evidence integrity regressions', () => {
       'docs/METRICS.md': '# Metrics\nWe have 500 active users.\n85% customer retention.',
     });
     const c = checks(score(dir));
-    expect(c['traction-evidence']).toMatchObject({pass:true,status:'documented',evidence:['docs/METRICS.md']});
+    expect(c['traction-evidence']).toMatchObject({pass:true,status:'shown',evidence:['docs/METRICS.md']});
     expect(c['traction-evidence'].evidenceDetails[0]).toMatchObject({file:'docs/METRICS.md',line:2});
   });
 
@@ -605,11 +618,10 @@ describe('evidence integrity regressions', () => {
     expect(c['deployed-url'].pass).toBe(false);
   });
 
-  test('explicit demo and deployment references are documented, not verified', () => {
-    dir = makeTempRepo({'README.md':'# App\n## Demo\nhttps://app.vercel.app/demo\n## Screenshots\n![Screenshot](./screen.png)'});
+  test('explicit demo and deployment references are shown, not proven', () => {
+    dir = makeTempRepo({'README.md':'# App\n## Demo\nhttps://app.vercel.app/demo\n## Screenshots\n![Screenshot](https://img.app.dev/screen.png)'});
     const c = checks(score(dir));
-    expect(c['readme-demo'].pass).toBe(true);
-    expect(c['deployed-url'].pass).toBe(true);
+    for (const id of ['readme-demo', 'deployed-url']) expect(c[id]).toMatchObject({ pass: true, level: 'shown', credit: 0.67 });
   });
 
   test('CI and dependency scanning files are visible', () => {
@@ -844,7 +856,9 @@ describe('checks retuned in model v3', () => {
 
   test('a product picture counts, a logo or badge does not', () => {
     expect(one({ 'README.md': '# A\n![Logo](logo.png) ![ci](https://img.shields.io/x.svg)' })['readme-demo']).toBe(false);
-    expect(one({ 'README.md': '# A\n<img width="600" src="docs/board.png">' })['readme-demo']).toBe(true);
+    expect(one({ 'README.md': '# A\n<img width="600" src="docs/board.png">', 'docs/board.png': 'x' })['readme-demo']).toBe(true);
+    // A picture that is not there shows nothing.
+    expect(one({ 'README.md': '# A\n<img width="600" src="docs/board.png">' })['readme-demo']).toBe(false);
   });
 
   test('getting started needs a command, not just a heading', () => {
@@ -881,5 +895,86 @@ describe('checks retuned in model v3', () => {
     const ctx = { repoRoot: repo, files: [], readFile: () => null, findFile: () => null };
     expect(computeMomentum(ctx, { weights: { contributing: 50 } }).checks.find((c) => c.id === 'contributing').weight).toBe(50);
     cleanupDir(repo);
+  });
+});
+
+describe('levels of evidence (model v4)', () => {
+  const levels = (files, options) => {
+    const repo = makeTempRepo(files);
+    const r = score(repo, options);
+    cleanupDir(repo);
+    return Object.fromEntries([...r.coverage.checks, ...r.momentum.checks, ...r.business.checks].map((c) => [c.id, c]));
+  };
+  const app = { 'src/app.js': 'line();\n'.repeat(10) };
+
+  test('a claim earns a third, something to look at two thirds, proof everything', () => {
+    const text = (line) => ({ ...app, 'README.md': `# A\n${line}` });
+    expect(levels(text('We have pricing.'))['monetization-clarity']).toMatchObject({ level: 'said', credit: 0.33 });
+    expect(levels(text('See https://acme.dev/pricing'))['monetization-clarity']).toMatchObject({ level: 'shown', credit: 0.67 });
+    const proofs = { 'monetization-clarity': { ok: true, detail: 'Shows a price.' } };
+    expect(levels(text('See https://acme.dev/pricing'), { proofs })['monetization-clarity']).toMatchObject({ level: 'proven', credit: 1 });
+  });
+
+  test('proof that fails leaves only the claim; no answer changes nothing', () => {
+    const files = { ...app, 'README.md': '# A\nSee https://acme.dev/pricing' };
+    const look = (ok) => levels(files, { proofs: { 'monetization-clarity': { ok, detail: 'x' } } })['monetization-clarity'];
+    expect(look(false)).toMatchObject({ level: 'said', credit: 0.33, checked: { ok: false } });
+    expect(look(null)).toMatchObject({ level: 'shown', credit: 0.67, checked: { ok: null } });
+  });
+
+  test('part of the way earns part of the points', () => {
+    const t = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`tests/t${i}.test.js`, 'test("adds", () => { expect(2).toBe(2); });']));
+    expect(levels({ ...app, ...t, 'README.md': '# A' })['test-suite']).toMatchObject({ level: 'partial', pass: false, credit: 0.25 });
+  });
+
+  test('the four business checks are back, and each can be met', () => {
+    const c = levels({
+      ...app,
+      'README.md': '# A\nPlans from $9/month to $49/month: https://acme.dev/pricing\n## Known limits\n## Limitations\nIt reads only text invoices today. Scanned ones fail, so we keep the original file and ask you to type the amount instead.',
+      'package.json': '{"name":"acme","version":"1.0.0","main":"a.js"}',
+    });
+    expect(c['recession-resilience'].level).toBe('shown');
+    expect(c['pricing-power'].level).toBe('shown');
+    expect(c['tech-enabled-margins']).toMatchObject({ level: 'shown', probes: [{ type: 'package', registry: 'npm', name: 'acme' }] });
+    expect(c['contingency-depth'].level).toBe('proven');
+  });
+
+  test('writing is measured on shape, and a bare page earns nothing', () => {
+    expect(levels({ ...app, 'README.md': COMPLETE['README.md'] })['readme-writing'].level).toBe('proven');
+    expect(levels({ ...app, 'README.md': '# A\nShort.' })['readme-writing'].level).toBe('missing');
+  });
+
+  test('a repo full of claims and links, with nothing behind them, does not pass', () => {
+    const repo = makeTempRepo({
+      ...app,
+      LICENSE: COMPLETE.LICENSE,
+      'README.md': [
+        '# Acme', 'Acme is the leading invoicing platform for finance teams at 500 companies.',
+        'Trusted by 10,000 customers, with $2M ARR and 30% growth.', 'Alternative to Stripe and Intuit.',
+        'Pricing from $9/month to $99/month: https://acme.dev/pricing', 'Start at https://app.acme.dev or write to sales@acme.dev',
+        'Website https://acme.dev, docs https://docs.acme.dev, chat https://discord.gg/acme, demo https://demo.acme.dev',
+        'Our roadmap: https://acme.dev/roadmap', '## Getting started', '```', 'npx acme', '```', '## Limitations', 'None we cannot work around. We will fix anything that you report to us within 24 hours instead of waiting.',
+      ].join('\n\n'),
+    });
+    const r = score(repo);
+    cleanupDir(repo);
+    expect(r.status).not.toBe('pass');
+    // And when somebody looks and finds nothing, it drops further.
+    const shownIds = [...r.coverage.checks, ...r.momentum.checks, ...r.business.checks].filter((c) => c.probes).map((c) => c.id);
+    expect(shownIds.length).toBeGreaterThan(6);
+  });
+
+  test('improve my score lists the missing proof, biggest gain first, and never asks for fakes', () => {
+    const repo = makeTempRepo({ ...app, 'README.md': '# A\nSee https://acme.dev/pricing' });
+    const r = score(repo);
+    cleanupDir(repo);
+    const gains = r.fixDeltas.map((f) => f.delta);
+    expect(gains).toEqual([...gains].sort((a, b) => b - a));
+    for (const f of r.fixDeltas) expect([f.id, Boolean(f.proof)]).toEqual([f.id, true]);
+    expect(r.fixDeltas.find((f) => f.id === 'monetization-clarity')).toMatchObject({ verifiable: true, level: 'shown' });
+    const text = toImprovements(r);
+    expect(text).toMatch(/biggest gain first/);
+    expect(text).toMatch(/Nothing outside the repo was opened/);
+    expect(text).toMatch(/run with --verify/);
   });
 });

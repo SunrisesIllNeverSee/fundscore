@@ -6,7 +6,7 @@
  *
  * Three tools:
  *   score_repo    — score a repo, return agent-optimized report
- *   get_fix_plan  — get scaffold plan for missing docs
+ *   get_fix_plan  — what proof is missing, and a scaffold plan for docs
  *   apply_fixes   — create template files for missing docs (dryRun supported)
  *
  * The score_repo tool auto-saves a snapshot to .fundscore-history/
@@ -27,11 +27,18 @@ const {
   ErrorCode,
 } = require('@modelcontextprotocol/sdk/types.js');
 
-const { score } = require('../core/index');
+const { score, scoreVerified } = require('../core/index');
 const { getFixPlan } = require('../core/templates');
 const { bodyWords } = require('../core/substance');
 
 // --- Tool definitions ---
+
+const VERIFY = {
+  type: 'boolean',
+  description:
+    'If true, also open the links the repo gives as proof and ask GitHub and the package registries about it. Sends web requests to public addresses only. Without it nothing leaves the machine. Default: false.',
+  default: false,
+};
 
 const TOOLS = [
   {
@@ -39,7 +46,8 @@ const TOOLS = [
     description: [
       'Score a GitHub repository for investor readiness (0-100 scale).',
       'Returns three part scores (product and trust, team and momentum, business),',
-      'a round-specific gap analysis, top fixes with score deltas, and missing checks.',
+      'a round-specific gap analysis, the proof that is missing with score deltas, and missing checks.',
+      'A claim earns a third of a check, something to look at earns two thirds, and only proof earns it all.',
       'The score is a snapshot of repo-readiness signals, not a business valuation.',
       'Auto-saves a snapshot to .fundscore-history/ to build score trajectory over time.',
     ].join(' '),
@@ -51,14 +59,15 @@ const TOOLS = [
           description:
             'Absolute or relative path to the repository root. Defaults to current working directory.',
         },
+        verify: VERIFY,
       },
     },
   },
   {
     name: 'get_fix_plan',
     description: [
-      'Get a scaffold plan for missing investor-readiness docs.',
-      'Returns the list of template files that would be created (ROADMAP.md, SECURITY.md, CONTRIBUTING.md, CHANGELOG.md),',
+      'Improve the score: list the proof each check still lacks and the points it would add, biggest gain first.',
+      'Also returns the list of template files that would be created (ROADMAP.md, SECURITY.md, CONTRIBUTING.md, CHANGELOG.md),',
       'which checks each file would fix, and the score delta for each fix.',
       'Read-only — does not write any files.',
     ].join(' '),
@@ -70,6 +79,7 @@ const TOOLS = [
           description:
             'Absolute or relative path to the repository root. Defaults to current working directory.',
         },
+        verify: VERIFY,
       },
     },
   },
@@ -133,6 +143,16 @@ function autoSaveSnapshot(repoRoot, report) {
   }
 }
 
+const describeImprovement = (f) => ({
+  id: f.id,
+  label: f.label,
+  level: f.level,
+  delta: f.delta,
+  reason: f.reason,
+  proof: f.verifiable ? 'The proof may already be there: call again with verify=true.' : f.proof,
+  actionable: f.actionable,
+});
+
 /**
  * Build an agent-optimized report from the full score() output.
  * Structured for agents to weave into natural language.
@@ -151,13 +171,15 @@ function buildAgentReport(report) {
   } = report;
 
   const missingChecks = [...coverage.checks, ...momentum.checks, ...business.checks]
-    .filter((c) => !c.pass && c.status !== 'not_applicable' && c.weight > 0)
+    .filter((c) => c.credit < 1 && c.status !== 'not_applicable' && c.weight > 0)
     .map((c) => ({
       id: c.id,
       label: c.label,
       dimension: coverage.checks.includes(c) ? 'artifacts' : momentum.checks.includes(c) ? 'momentum' : 'business',
       reason: c.reason,
       status: c.status,
+      level: c.level,
+      credit: c.credit,
       evidence: c.evidence,
       evidenceDetails: c.evidenceDetails,
     }));
@@ -223,14 +245,10 @@ function buildAgentReport(report) {
       naics: lens.naics,
       confidence: lens.confidence,
     },
-    topFixes: [...(fixDeltas || [])].sort((a, b) => Number(b.actionable !== false) - Number(a.actionable !== false)).slice(0, 10).map((f) => ({
-      label: f.label,
-      delta: f.delta,
-      reason: f.reason,
-      actionable: f.actionable !== false,
-    })),
+    topFixes: [...(fixDeltas || [])].sort((a, b) => Number(b.actionable !== false) - Number(a.actionable !== false)).slice(0, 10).map(describeImprovement),
+    verification: report.verification,
     notices: report.notices || [],
-    evidenceChecks: business.checks.map(c => ({id: c.id, status: c.status, evidenceDetails: c.evidenceDetails})),
+    evidenceChecks: business.checks.map(c => ({id: c.id, status: c.status, level: c.level, evidenceDetails: c.evidenceDetails})),
     missingChecks,
     snapshotSaved: false, // updated by caller
   };
@@ -238,18 +256,18 @@ function buildAgentReport(report) {
 
 // --- Tool handlers ---
 
-function handleScoreRepo(args) {
+async function handleScoreRepo(args) {
   const repoRoot = resolveRepoPath(args?.repoPath);
-  const report = score(repoRoot);
+  const report = args?.verify === true ? await scoreVerified(repoRoot) : score(repoRoot);
   const snapshotSaved = autoSaveSnapshot(repoRoot, report);
   const agentReport = buildAgentReport(report);
   agentReport.snapshotSaved = snapshotSaved;
   return agentReport;
 }
 
-function handleGetFixPlan(args) {
+async function handleGetFixPlan(args) {
   const repoRoot = resolveRepoPath(args?.repoPath);
-  const report = score(repoRoot);
+  const report = args?.verify === true ? await scoreVerified(repoRoot) : score(repoRoot);
   const allChecks = [...report.coverage.checks, ...report.momentum.checks, ...report.business.checks];
   const missing = allChecks.filter((c) => !c.pass);
   const fixPlan = getFixPlan(missing);
@@ -257,6 +275,9 @@ function handleGetFixPlan(args) {
   return {
     repoPath: repoRoot,
     currentScore: report.scores.overallScore,
+    verification: report.verification,
+    // What proof each check still lacks, biggest gain first.
+    improvements: report.fixDeltas.map(describeImprovement),
     files: fixPlan.map((item) => ({
       file: item.file,
       fixes: item.checks,

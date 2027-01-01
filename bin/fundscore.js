@@ -4,7 +4,8 @@
 const path = require('path');
 const fs = require('fs');
 const { score } = require('../src/core/index');
-const { toMarkdown, toSummary } = require('../src/core/format');
+const { scoreVerified } = require('../src/core/verify');
+const { toMarkdown, toSummary, toImprovements } = require('../src/core/format');
 const { getFixPlan } = require('../src/core/templates');
 const { bodyWords } = require('../src/core/substance');
 
@@ -41,7 +42,7 @@ for (let i = 0; i < args.length; i++) {
     // Check if it's a command
     if (
       positional.length === 0 &&
-      ['fix', 'history', 'badge', 'mcp'].includes(arg)
+      ['fix', 'improve', 'history', 'badge', 'mcp'].includes(arg)
     ) {
       commands.add(arg);
     } else {
@@ -53,13 +54,21 @@ for (let i = 0; i < args.length; i++) {
 // repo root: positional arg or cwd
 const repoRoot = positional[0] ? path.resolve(positional[0]) : process.cwd();
 
+/** Score the repo; with --verify, also open the proof it points to. */
+async function scoreRepo() {
+  if (!flags.has('--verify')) return score(repoRoot, { asOf });
+  if (asOf) throw new Error('--verify looks at the web as it is today, so it cannot be used with --as-of');
+  return scoreVerified(repoRoot);
+}
+
+async function main() {
 // --- COMMANDS ---
 
 if (commands.has('fix')) {
   // --fix mode: generate scaffold templates for missing docs
   let report;
   try {
-    report = score(repoRoot, { asOf });
+    report = await scoreRepo();
   } catch (err) {
     process.stderr.write(`fundscore error: ${err.message}\n`);
     process.exit(1);
@@ -132,7 +141,7 @@ if (commands.has('history')) {
     // Save current report to history
     let report;
     try {
-      report = score(repoRoot, { asOf });
+      report = await scoreRepo();
     } catch (err) {
       process.stderr.write(`fundscore error: ${err.message}\n`);
       process.exit(1);
@@ -233,7 +242,7 @@ if (commands.has('badge')) {
   // badge command: output SVG badge
   let report;
   try {
-    report = score(repoRoot, { asOf });
+    report = await scoreRepo();
   } catch (err) {
     process.stderr.write(`fundscore error: ${err.message}\n`);
     process.exit(1);
@@ -298,14 +307,16 @@ if (commands.has('mcp')) {
 
   let report;
   try {
-    report = score(repoRoot, { asOf });
+    report = await scoreRepo();
   } catch (err) {
     process.stderr.write(`fundscore error: ${err.message}\n`);
     process.exit(1);
   }
 
-  if (flags.has('--json')) {
-    process.stdout.write(JSON.stringify(report, null, 2) + '\n');
+  if (commands.has('improve') && !flags.has('--json')) {
+    process.stdout.write(toImprovements(report) + '\n');
+  } else if (flags.has('--json')) {
+    process.stdout.write(JSON.stringify(commands.has('improve') ? { overallScore: report.scores.overallScore, verification: report.verification, improvements: report.fixDeltas } : report, null, 2) + '\n');
   } else if (flags.has('--md')) {
     process.stdout.write(toMarkdown(report) + '\n');
   } else {
@@ -316,3 +327,6 @@ if (commands.has('mcp')) {
     process.exit(1);
   }
 } // end else (not mcp)
+}
+
+main();

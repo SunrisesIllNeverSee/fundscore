@@ -35,11 +35,7 @@ const RETIRED = {
   'git-activity': 'steady-work and recent-pace',
   'contributor-count': 'active-team and growing-team',
   'market-comps': 'market-evidence',
-  'risks-honest': null,
-  'recession-resilience': null,
-  'pricing-power': null,
-  'tech-enabled-margins': null,
-  'contingency-depth': null,
+  'risks-honest': 'contingency-depth',
 };
 
 /** Say so when a config asks for something this model no longer scores. */
@@ -56,7 +52,7 @@ function configNotices(overrides, known) {
     }
   }
   if (overrides.scoring?.qualityWeight !== undefined)
-    notices.push('.fundscore.yml: scoring.qualityWeight has no effect; the quality part was removed. Use momentumWeight.');
+    notices.push('.fundscore.yml: scoring.qualityWeight has no effect; writing quality is now the readme-writing check, under weights.');
   return notices;
 }
 
@@ -82,8 +78,9 @@ function buildContext(repoRoot, files, asOf) {
 /**
  * Score a repository and return a structured report.
  * @param {string} repoRoot - absolute path to repo root
- * @param {{asOf?: string|Date}} [options] - asOf counts activity back from a
- *   past date, to score an old checkout as it stood then
+ * @param {{asOf?: string|Date, proofs?: object}} [options] - asOf counts
+ *   activity back from a past date, to score an old checkout as it stood then;
+ *   proofs is what src/core/verify.js found outside the repo
  * @returns {object} report
  */
 function score(repoRoot, options = {}) {
@@ -102,6 +99,7 @@ function score(repoRoot, options = {}) {
   const files = listFiles(resolved);
   const overrides = loadOverrides(resolved);
   const ctx = buildContext(resolved, files, asOf);
+  ctx.proofs = options.proofs;
 
   // Lens inference
   const textBlobs = [
@@ -166,34 +164,40 @@ function score(repoRoot, options = {}) {
     business: businessChecks,
   });
 
-  // Score deltas for missing items
+  // What each check still has to give, and the proof that would earn it
   const fixDeltas = [[checks, artifactsWeight], [momentumChecks, momentumWeight], [businessChecks, businessWeight]].flatMap(([group, dimensionWeight]) => {
     const applicable = group.filter(c => c.status !== 'not_applicable' && c.weight > 0);
     const denominator = applicable.reduce((sum, c) => sum + c.weight, 0);
     if (!denominator || !dimensionWeight) return [];
-    return applicable.filter(c => !c.pass && c.status !== 'unavailable').map(c => ({
+    return applicable.filter(c => c.credit < 1 && c.status !== 'unavailable').map(c => ({
       id: c.id, label: c.label,
+      level: c.level, credit: c.credit,
       // Nobody fixes these in an afternoon: they take people and weeks.
       actionable: !HISTORY_CHECKS.has(c.id),
-      delta: Math.round(c.weight / denominator * dimensionWeight / totalWeight * 10000) / 100,
+      // The proof may exist already, and only --verify can see it.
+      verifiable: Boolean(c.probes) && !c.checked && c.level === 'shown',
+      delta: Math.round(c.weight * (1 - c.credit) / denominator * dimensionWeight / totalWeight * 10000) / 100,
       reason: c.reason,
+      proof: c.proof,
     }));
   });
   if (!product.present) {
     fixDeltas.push({
       id: 'product-present', label: 'Repo contains a product (source code or a body of content)',
-      actionable: true,
+      actionable: true, verifiable: false, level: 'missing', credit: 0,
+      proof: 'Put the product in the repo.',
       delta: Math.round((uncappedScore - overallScore) * 100) / 100,
       reason: product.reason,
     });
   }
   fixDeltas.sort((a, b) => b.delta - a.delta);
 
+  const withProof = allChecks.filter((c) => c.probes && c.weight > 0 && c.status !== 'not_applicable');
   return {
     repoRoot: resolved,
     // BUG-2 fix: generatedAt is metadata, not part of deterministic score
     generatedAt: new Date().toISOString(),
-    scoringVersion: 3,
+    scoringVersion: 4,
     ...(asOf ? { asOf: asOf.toISOString() } : {}),
     lens,
     lensReport,
@@ -208,6 +212,14 @@ function score(repoRoot, options = {}) {
         business: businessWeight / totalWeight,
       },
     },
+    // What this run did and did not look at outside the repo.
+    verification: {
+      ran: Boolean(options.proofs),
+      proven: withProof.filter((c) => c.checked?.ok === true).map((c) => c.id),
+      failed: withProof.filter((c) => c.checked?.ok === false).map((c) => c.id),
+      unconfirmed: withProof.filter((c) => c.checked && c.checked.ok === null).map((c) => c.id),
+      notChecked: withProof.filter((c) => !c.checked && c.level === 'shown').map((c) => c.id),
+    },
     product,
     status,
     thresholds,
@@ -219,4 +231,4 @@ function score(repoRoot, options = {}) {
   };
 }
 
-module.exports = { score };
+module.exports = { score, buildContext };

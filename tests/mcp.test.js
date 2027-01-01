@@ -71,6 +71,21 @@ describe('MCP TOOLS definition', () => {
     expect(tool.inputSchema.properties.repoPath).toBeDefined();
   });
 
+  test('only the reading tools can look outside, and only when asked', () => {
+    const verify = TOOLS.map((t) => t.inputSchema.properties.verify?.default);
+    expect(verify).toEqual([false, false, undefined]);
+  });
+
+  test('get_fix_plan lists the missing proof, biggest gain first', async () => {
+    const dir = makeTempRepo({ 'README.md': '# Test\nPricing: https://acme.dev/pricing\n' });
+    const plan = await callTool('get_fix_plan', { repoPath: dir });
+    cleanupDir(dir);
+    expect(plan.verification.ran).toBe(false);
+    expect(plan.improvements.length).toBeGreaterThan(10);
+    expect(plan.improvements[0].delta).toBeGreaterThanOrEqual(plan.improvements[1].delta);
+    expect(plan.improvements.find((i) => i.id === 'monetization-clarity').proof).toMatch(/verify=true/);
+  });
+
   test('apply_fixes has dryRun and force properties', () => {
     const tool = TOOLS.find((t) => t.name === 'apply_fixes');
     expect(tool.inputSchema.properties.dryRun).toBeDefined();
@@ -90,9 +105,9 @@ describe('callTool: score_repo', () => {
     }
   });
 
-  test('returns agent-optimized report with correct shape', () => {
+  test('returns agent-optimized report with correct shape', async () => {
     dir = makeTempRepo({ 'README.md': '# Test\nA test app for customers.\n' });
-    const result = callTool('score_repo', { repoPath: dir });
+    const result = await callTool('score_repo', { repoPath: dir });
 
     expect(result).toHaveProperty('overallScore');
     expect(result.overallScore).toBeGreaterThanOrEqual(0);
@@ -111,12 +126,12 @@ describe('callTool: score_repo', () => {
     expect(result).toHaveProperty('missingChecks');
   });
 
-  test('includes round-specific report when round is inferred', () => {
+  test('includes round-specific report when round is inferred', async () => {
     dir = makeTempRepo({
       'README.md': '# Test\nA test app.\n',
       'FUNDING.md': '# Funding\nSeeking $500k pre-seed.',
     });
-    const result = callTool('score_repo', { repoPath: dir });
+    const result = await callTool('score_repo', { repoPath: dir });
     expect(result.round).toBeTruthy();
     expect(result.round.inferred).toBe('pre-seed');
     expect(result.round).toHaveProperty('roundScore');
@@ -124,48 +139,48 @@ describe('callTool: score_repo', () => {
     expect(result.round).toHaveProperty('missingExpected');
   });
 
-  test('auto-saves snapshot to .fundscore-history', () => {
+  test('auto-saves snapshot to .fundscore-history', async () => {
     dir = makeTempRepo({ 'README.md': '# Test\n' });
-    callTool('score_repo', { repoPath: dir });
+    await callTool('score_repo', { repoPath: dir });
     const historyDir = path.join(dir, '.fundscore-history');
     expect(fs.existsSync(historyDir)).toBe(true);
     const files = fs.readdirSync(historyDir).filter((f) => f.endsWith('.json'));
     expect(files.length).toBe(1);
   });
 
-  test('snapshotSaved flag is true when snapshot is saved', () => {
+  test('snapshotSaved flag is true when snapshot is saved', async () => {
     dir = makeTempRepo({ 'README.md': '# Test\n' });
-    const result = callTool('score_repo', { repoPath: dir });
+    const result = await callTool('score_repo', { repoPath: dir });
     expect(result.snapshotSaved).toBe(true);
   });
 
-  test('respects history.autoSave=false from .fundscore.yml', () => {
+  test('respects history.autoSave=false from .fundscore.yml', async () => {
     dir = makeTempRepo({
       'README.md': '# Test\n',
       '.fundscore.yml': 'history:\n  autoSave: false\n',
     });
-    const result = callTool('score_repo', { repoPath: dir });
+    const result = await callTool('score_repo', { repoPath: dir });
     expect(result.snapshotSaved).toBe(false);
     const historyDir = path.join(dir, '.fundscore-history');
     expect(fs.existsSync(historyDir)).toBe(false);
   });
 
-  test('defaults to cwd when repoPath not provided', () => {
+  test('defaults to cwd when repoPath not provided', async () => {
     dir = makeTempRepo({ 'README.md': '# Test\n' });
     const origCwd = process.cwd();
     process.chdir(dir);
     try {
-      const result = callTool('score_repo', {});
+      const result = await callTool('score_repo', {});
       expect(result.overallScore).toBeGreaterThanOrEqual(0);
     } finally {
       process.chdir(origCwd);
     }
   });
 
-  test('throws on nonexistent path', () => {
-    expect(() =>
+  test('throws on nonexistent path', async () => {
+    await expect(
       callTool('score_repo', { repoPath: '/tmp/fundscore-mcp-nope-12345' }),
-    ).toThrow();
+    ).rejects.toThrow();
   });
 });
 
@@ -181,9 +196,9 @@ describe('callTool: get_fix_plan', () => {
     }
   });
 
-  test('returns scaffold plan for missing docs', () => {
+  test('returns scaffold plan for missing docs', async () => {
     dir = makeTempRepo({ 'README.md': '# Test\n' });
-    const result = callTool('get_fix_plan', { repoPath: dir });
+    const result = await callTool('get_fix_plan', { repoPath: dir });
 
     expect(result).toHaveProperty('currentScore');
     expect(result).toHaveProperty('files');
@@ -193,13 +208,13 @@ describe('callTool: get_fix_plan', () => {
     expect(result.files[0]).toHaveProperty('scoreDeltas');
   });
 
-  test('includes totalPotentialGain', () => {
+  test('includes totalPotentialGain', async () => {
     dir = makeTempRepo({ 'README.md': '# Test\n' });
-    const result = callTool('get_fix_plan', { repoPath: dir });
+    const result = await callTool('get_fix_plan', { repoPath: dir });
     expect(result.totalPotentialGain).toBeGreaterThan(0);
   });
 
-  test('returns empty files when all templateable checks pass', () => {
+  test('returns empty files when all templateable checks pass', async () => {
     // Create a repo with all template-fixable docs
     dir = makeTempRepo({
       'README.md':
@@ -210,16 +225,16 @@ describe('callTool: get_fix_plan', () => {
       'CONTRIBUTING.md': DOCS.contributing,
       'CHANGELOG.md': DOCS.changelog,
     });
-    const result = callTool('get_fix_plan', { repoPath: dir });
+    const result = await callTool('get_fix_plan', { repoPath: dir });
     // Some checks may still fail (steady-work, active-team) but
     // those don't have templates, so files should be empty
     expect(result.files).toHaveLength(0);
   });
 
-  test('is read-only (does not write files)', () => {
+  test('is read-only (does not write files)', async () => {
     dir = makeTempRepo({ 'README.md': '# Test\n' });
     const before = fs.readdirSync(dir);
-    callTool('get_fix_plan', { repoPath: dir });
+    await callTool('get_fix_plan', { repoPath: dir });
     const after = fs.readdirSync(dir);
     expect(after).toEqual(before);
   });

@@ -2,7 +2,9 @@
 
 **Deterministic investor-readiness scoring for GitHub repositories.** A no-LLM CLI tool and GitHub Action that scores your repo 0-100 on three parts (product and trust, team and momentum, business) and tells you exactly what to fix and by how much.
 
-**Tuned on real raises.** We scored 120 companies as their repos stood before they raised, and 204 similar projects with no raise found. On repos held back from the tuning, a company that raised scores above one that did not **89% of the time**. [Method, sources and limits](docs/TUNING.md).
+**Tuned on real raises.** We scored 175 companies as their repos stood before they raised, and 296 projects with no raise found. On 147 repos it had never seen, a company that raised scored above one that did not **96% of the time**; on the harder set held back earlier, **89%**. [Method, sources and limits](docs/TUNING.md).
+
+**Pays for proof, not for claims.** Saying it earns a third of the points, something to look at earns two thirds, and proof earns them all. `--verify` goes and looks, and `fundscore improve` lists what is missing.
 
 > ⚠️ **Asterisk:** The score is a snapshot of repo-readiness signals, not a business valuation. It reflects what your repo _communicates_, not what your business _is_. The value compounds over time — score history is a track record that can't be backdated.
 
@@ -21,27 +23,30 @@
 
 ```
 fundscore ✅ PASS
-  Overall  : 70.45/100
-  Product  : 86.5/100  (13/15 checks)
-  Momentum : 73.0/100  (5/7 checks)
-  Business : 33.3/100  (2/6 checks)
-  Round    : Seed → 82.9/100  (typical round: $1M - $5.6M)
+  Overall  : 60.24/100
+  Product  : 85.1/100  (11 proven, 3 in part, 2 missing)
+  Momentum : 54.0/100  (4 proven, 0 in part, 3 missing)
+  Business : 22.9/100  (0 proven, 6 in part, 4 missing)
+  Round    : General → 87.88/100  (typical round: unknown)
+  Outside  : Nothing outside the repo was opened. 4 check(s) point to proof there; --verify goes and looks.
 
-  Top fixes (by score impact):
-    +6.5 pts  Somewhere for users to talk (chat or forum)
-    +4.3 pts  Issue or pull request templates
-    +3.3 pts  How it makes money is stated (prices, paid or enterprise version)
+  Improve my score (`fundscore improve` lists everything):
+    +6.5 pts  Somewhere for users to talk (chat or forum): Open a chat, forum or GitHub Discussions, and link it in the README.
+    +2.5 pts  How it makes money is stated (prices, paid or enterprise version): Link a pricing page that shows a price.
+    +2.5 pts  A way to reach the people behind it (their own email or a booking link): Give an email at a working domain, or a booking or contact page that opens.
+    +2.1 pts  Says where it is going (roadmap): Write down what comes next, in ROADMAP.md or a README section.
+    +1.7 pts  A version people can sign up for (hosted, cloud or app): Link the page where people sign up or start using it, and make sure it opens.
 ```
 
 Three parts, scored 0-100:
 
 | Part | What it measures | Weight |
 | --- | --- | --- |
-| **Product and trust** | Can people use it, and does the code hold up? (15 checks: README, live site, docs, tests, CI, security, releases, license, roadmap) | 40% |
+| **Product and trust** | Can people use it, and does the code hold up? (16 checks: README, live site, docs, tests, CI, security, releases, license, roadmap) | 40% |
 | **Team and momentum** | Is it alive, and is anyone else in it? (7 checks: steady weeks, pace, people, a place to talk, ways to contribute) | 40% |
-| **Business** | Does the repo say who it is for, who uses it and how it makes money? (6 checks) | 20% |
+| **Business** | Does the repo say who it is for, who uses it and how it makes money? (10 checks) | 20% |
 
-60 or more is a pass. Below 40 is a fail. Of the companies that raised, three in four pass.
+60 or more is a pass. Below 40 is a fail. Of the companies that raised, about three in four pass.
 
 Plus a **Round-Specific Report**: infers the funding round only from an explicit fundraising statement (or configuration). Unknown is a valid result. It shows checklist coverage, not fundraising likelihood.
 
@@ -52,6 +57,8 @@ Plus a **Round-Specific Report**: infers the funding round only from an explicit
 - [What it does](#what-it-does)
 - [The SigRank ecosystem](#the-sigrank-ecosystem)
 - [Quick start](#quick-start)
+- [Levels of evidence](#levels-of-evidence)
+- [Improve your score](#improve-your-score)
 - [The three parts](#the-three-parts)
 - [Round-Specific Reports](#round-specific-reports)
 - [`--fix` mode](#--fix-mode)
@@ -119,6 +126,10 @@ fundscore --md               # Full markdown report
 fundscore --json             # JSON output
 fundscore --fail-below 60    # Exit 1 if score < 60
 fundscore --as-of 2026-06-01 # Count activity back from that day
+fundscore --verify           # Also open the proof the repo points to
+
+fundscore improve            # What proof is missing, biggest gain first
+fundscore improve --verify   # The same, after looking outside the repo
 
 fundscore fix                # Show scaffold plan for missing docs
 fundscore fix --apply        # Create missing doc templates
@@ -136,39 +147,88 @@ fundscore mcp                # Start MCP server (stdio) for AI agent integration
 
 ---
 
+## Levels of evidence
+
+| Level | What it means | Earns |
+| --- | --- | --- |
+| 💬 Said | The repo says so, and shows nothing for it | a third |
+| 🔎 Shown | There is something to look at, such as a link or a price | two thirds |
+| 🟡 Part way | Proven, but less of it than earns everything | part |
+| ✅ Proven | The proof was seen | everything |
+
+For most checks the repo is the proof: a test file is a test file. For others the
+proof is outside: a live site, a pricing page, a chat, a package, a green build.
+Those stop at two thirds until you run `--verify`, which opens them.
+
+`--verify` is off by default, so a normal run opens no connection and gives the
+same answer every time. When it is on, it contacts public addresses only, sends
+no credentials, and the report says what was proven, what did not hold up and
+what could not be confirmed.
+
+## Improve your score
+
+```
+$ fundscore improve
+
+fundscore improve: 60.24/100 now
+  Nothing outside the repo was opened. 4 check(s) point to proof there; --verify goes and looks.
+
+  Missing proof, biggest gain first
+
+  + 6.5  Somewhere for users to talk (chat or forum)
+         now: No chat, forum or discussions link in the README.
+         do:  Open a chat, forum or GitHub Discussions, and link it in the README.
+  + 2.5  How it makes money is stated (prices, paid or enterprise version)
+         now: Nothing found.
+         do:  Link a pricing page that shows a price.
+  + 2.5  A way to reach the people behind it (their own email or a booking link)
+         now: Nothing found.
+         do:  Give an email at a working domain, or a booking or contact page that opens.
+  ...
+```
+
+Each line says what is there now, what would prove it, and what that is worth.
+The points are for the real thing. An empty document, a dead link or somebody
+else's package earns nothing extra.
+
+---
+
 ## The three parts
 
-Each check has a weight. A part's score is the share of its weight that passes, × 100.
+Each check has a weight. A part's score is the share of its weight that is earned, × 100.
 Weights follow how much more often companies that raised had the thing than
 similar projects that did not. The numbers behind each one are in [docs/TUNING.md](docs/TUNING.md).
 
-### 1. Product and trust (15 checks)
+### 1. Product and trust (16 checks)
 
-| Check | Passes when | Weight |
+| Check | Full points when | Weight |
 | --- | --- | --- |
-| `deployed-url` | The README links to its own live site or app | 4 |
-| `documentation` | There are docs beyond the README, here or on a site | 4 |
+| `deployed-url` | Its own live site or app opens 🌐 | 4 |
+| `documentation` | Three real pages in docs/, or a documentation site that opens 🌐 | 4 |
 | `test-suite` | 10 or more test files | 4 |
-| `readme-start` | The README shows how to get started, with a command or a way in | 3 |
+| `readme-start` | The README shows how to get started, with a command | 3 |
 | `tests` | At least one file with a test in it | 3 |
 | `security` | SECURITY.md, or dependency scanning is set up | 3 |
 | `readme-exists` | There is a README | 2 |
 | `readme-oneliner` | The first lines say what it is | 2 |
-| `readme-demo` | The README shows the product: a screenshot, video or demo | 2 |
-| `license` | A license is stated | 2 |
-| `ci` | Checks run automatically | 2 |
-| `releases` | 3 or more version tags, or a changelog | 2 |
+| `readme-demo` | The README shows a picture from the repo, or a demo that opens 🌐 | 2 |
+| `license` | There is a license file | 2 |
+| `ci` | Checks run automatically, and the latest run passed 🌐 | 2 |
+| `releases` | 3 or more version tags, or published versions 🌐 | 2 |
 | `roadmap` | A roadmap says where it is going | 2 |
 | `open-license` | The license is an open-source one (grants require it) | 1 |
 | `architecture` | The technical design is written down | 1 |
+| `readme-writing` | The README has sections, lists, short sentences and numbers | 1 |
+
+🌐 The proof can be outside the repo: full points need `--verify`.
 
 ### 2. Team and momentum (7 checks)
 
-| Check | Passes when | Weight |
+| Check | Full points when | Weight |
 | --- | --- | --- |
 | `steady-work` | Commits in 8 or more of the last 13 weeks | 6 |
 | `growing-team` | 5 or more people committed in the last 13 weeks | 6 |
-| `community-channel` | The README links a chat, forum or discussions | 6 |
+| `community-channel` | The chat, forum or discussions that the README links opens 🌐 | 6 |
 | `recent-pace` | 50 or more commits in the last 13 weeks (more earns nothing) | 5 |
 | `active-team` | 2 or more people committed in the last 13 weeks | 5 |
 | `contributing` | A contributing guide says something | 5 |
@@ -177,29 +237,33 @@ similar projects that did not. The numbers behind each one are in [docs/TUNING.m
 Building alone? Set `lens.teamMode: solo` and the two people checks no longer apply.
 One person with several names or addresses counts once. Bots and coding agents do not count.
 
-### 3. Business (6 checks)
+### 3. Business (10 checks)
 
-| Check | Passes when | Weight |
+| Check | Full points when | Weight |
 | --- | --- | --- |
-| `hosted-offer` | There is a version people can sign up for | 2 |
-| `monetization-clarity` | Prices, or a paid or enterprise version, are stated | 2 |
-| `contact-route` | The people behind it can be reached at their own address or a booking link | 2 |
+| `hosted-offer` | The page where people sign up opens 🌐 | 2 |
+| `monetization-clarity` | The pricing page shows a price 🌐 | 2 |
+| `contact-route` | The email domain works, or the booking page opens 🌐 | 2 |
 | `audience-customer` | It says who it is for | 2 |
-| `market-evidence` | It names what it replaces or competes with | 2 |
-| `traction-evidence` | It names who uses it, or gives usage in numbers | 2 |
+| `market-evidence` | It names what it replaces, with a source that opens 🌐 | 2 |
+| `traction-evidence` | 1,000 package downloads in a month, or 100 GitHub stars 🌐 | 2 |
+| `recession-resilience` | The pricing page shows a price per month or year 🌐 | 1 |
+| `pricing-power` | The pricing page shows two or more prices 🌐 | 1 |
+| `tech-enabled-margins` | New users can start without you: a published package 🌐 | 1 |
+| `contingency-depth` | It names what could go wrong, and what is done about it | 1 |
 
 ---
 
-## Evidence integrity — scoring model v3
+## Evidence integrity — scoring model v4
 
-- Business checks distinguish **documented**, **mentioned**, and **missing**. Only qualifying explicit claims receive business-coverage credit. Claims are not independently verified.
+- Every check has a level: **missing**, **said**, **partial**, **shown** or **proven**. Without `--verify`, nothing outside the repo is opened, and the report says how many checks that leaves open.
 - Scoring instructions, examples, fenced code, generic Markdown tables, and common negation/target language are conservatively excluded. This intentionally favors precision over recall; legitimate claims in those formats may need an explicit prose statement or a future evidence adapter.
 - A document has to say something. A file that is empty, only headings, or an unedited `fundscore fix` scaffold does not pass its check (fewer than 15 written words), and a test file has to contain a test.
 - A repo has to contain something. With no source code outside tests, and fewer than five documents of real content, the report fails and the overall score is capped at 25, however complete the paperwork looks.
-- Evidence points to actual files and lines. Artifact checks report that content is present, not that it is good. A version tag is not proof of a published release; a URL is not proof of live availability.
+- Evidence points to actual files and lines. Artifact checks report that content is present, not that it is good. A page that opens is not proof that the product behind it works.
 - Shallow or unavailable Git history is labeled unavailable and is not treated as a passing check. People are counted from Git history, which is not a headcount.
 - Recommended gains use the normalized weights of the three parts and assume other checks remain fixed. Required checks affect report status; score thresholds are not proof of investment readiness.
-- Scores from model v3 are not comparable with v1 or v2. The history command labels model versions and suppresses cross-version trajectory calculations.
+- Scores from model v4 are not comparable with v1, v2 or v3. The history command labels model versions and suppresses cross-version trajectory calculations.
 
 - A `.fundscore.yml` that names a check or weight that no longer exists gets a notice in the report.
 
@@ -255,7 +319,7 @@ fundscore history
   Trajectory: ↑ +18.2 pts over 3 snapshots
 ```
 
-Score history records changes in repository documentation under the same scoring model. Historical reports without a model version are v1; current reports are v3. Do not interpret changes across model versions as improved or deteriorating business performance.
+Score history records changes in repository documentation under the same scoring model. Historical reports without a model version are v1; current reports are v4. Do not interpret changes across model versions as improved or deteriorating business performance.
 
 ---
 
@@ -339,8 +403,10 @@ fundscore mcp    # starts stdio MCP server
 | Tool           | What it does                                                                                                                                                                             |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `score_repo`   | Score a repo, return agent-optimized report (parts, round analysis, top fixes, missing checks). Auto-saves a snapshot to `.fundscore-history/` to build score trajectory passively. |
-| `get_fix_plan` | Get scaffold plan for missing docs (read-only). Returns which files to create, what checks they fix, and score deltas.                                                                   |
+| `get_fix_plan` | Improve the score (read-only). Returns the proof each check lacks and what it is worth, and which files to create.                                                                   |
 | `apply_fixes`  | Create template files for missing docs. `dryRun=true` (default) previews without writing. `dryRun=false` writes files. `force=true` replaces empty ones.                                |
+
+`score_repo` and `get_fix_plan` take `verify: true` to open the proof a repo points to. It is off by default.
 
 ### How agents use it
 
@@ -370,7 +436,7 @@ history:
 The included workflow (`.github/workflows/fundscore.yml`) runs on every push and PR:
 
 - **Pull requests:** Posts a comment with the full markdown report
-- **Pushes:** Uploads `fundscore-report.json` as a build artifact (30-day retention)
+- **Pushes:** Looks outside the repo (`--verify`), writes the missing proof to the job summary, and uploads `fundscore-report.json` as a build artifact (30-day retention)
 
 Uses only `GITHUB_TOKEN` — no additional secrets required.
 
@@ -378,7 +444,7 @@ Uses only `GITHUB_TOKEN` — no additional secrets required.
 
 ## Design principles
 
-- **Deterministic** — no LLM, no AI, no external API calls. Same repo, same score, every time.
+- **Deterministic** — no LLM, no AI, and no connection unless you ask for one with `--verify`. Same repo, same score, every time.
 - **Transparent** — every check is visible, every weight is configurable, every score delta is shown.
 - **Honest** — the asterisk is prominent. The score reflects what your repo communicates, not what your business is.
 - **Actionable** — `--fix` mode tells you exactly what to do, and each fix shows its score impact.
