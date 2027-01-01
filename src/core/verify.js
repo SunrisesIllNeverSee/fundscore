@@ -19,13 +19,23 @@ const { githubSlug, slugIn, projectNames, bare } = require('./identity');
  *  - no cookie, token or file is ever sent
  *  - time, size, redirects and the number of requests are limited
  *  - nothing a page says is repeated in a report: pages are only measured
+ *
+ * The network here may be slow, filtered or missing, and that says nothing
+ * about the repo. Only an answer can count against it; silence never does.
  */
 
-const TIMEOUT = 8000;
+// A slow line gets a second, longer try. The whole run still has an end.
+const TIMEOUTS = [10000, 20000];
+const MAX_TOTAL = 90000;
+const TRANSIENT = new Set(['ETIMEDOUT', 'ECONNRESET', 'EAI_AGAIN', 'EPIPE', 'ENETUNREACH', 'EHOSTUNREACH', 'ECONNABORTED']);
+// Two well-known names that have nothing to do with each other or with any
+// repo. If both are found, name lookup works, and "no such name" means it.
+const KNOWN_HOSTS = ['example.com', 'wikipedia.org'];
+const KNOWN_MAIL = ['gmail.com', 'outlook.com'];
 const MAX_BYTES = 1024 * 1024;
 const MAX_REDIRECTS = 4;
 const MAX_REQUESTS = 40;
-const AT_ONCE = 6;
+const AT_ONCE = 4;
 
 // --- Which addresses may be contacted ---
 
@@ -49,12 +59,15 @@ function isPublicAddress(address) {
 }
 
 class NotPublic extends Error {}
+// The name is public, but leads to a private address from here. That can be the
+// repo's doing or this network's, so it is refused without blaming either.
+class PrivateHere extends NotPublic {}
 
 /** DNS lookup that refuses a name if any of its addresses is not public. */
 function publicLookup(hostname, options, callback) {
   dns.lookup(hostname, { ...options, all: true }, (err, found) => {
     if (err) return callback(err);
-    if (!found.length || !found.every((a) => isPublicAddress(a.address))) return callback(new NotPublic('not a public address'));
+    if (!found.length || !found.every((a) => isPublicAddress(a.address))) return callback(new PrivateHere('not a public address'));
     return options.all ? callback(null, found) : callback(null, found[0].address, found[0].family);
   });
 }
@@ -71,13 +84,15 @@ function checkUrl(text) {
   return url;
 }
 
-function requestOnce(url, accept) {
+function requestOnce(url, accept, timeout = TIMEOUTS[0]) {
   return new Promise((resolve, reject) => {
     const request = (url.protocol === 'https:' ? https : http).get(
       url,
       {
         agent: false,
         lookup: publicLookup,
+        // Node gives each address of a host 250 ms, which a slow line misses.
+        autoSelectFamilyAttemptTimeout: 2500,
         headers: { 'user-agent': 'fundscore (+https://github.com/SunrisesIllNeverSee/fundscore)', accept, 'accept-encoding': 'identity' },
       },
       (response) => {
@@ -96,17 +111,17 @@ function requestOnce(url, accept) {
         response.on('error', reject);
       },
     );
-    const timer = setTimeout(() => request.destroy(Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' })), TIMEOUT);
+    const timer = setTimeout(() => request.destroy(Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' })), timeout);
     request.on('close', () => clearTimeout(timer));
     request.on('error', reject);
   });
 }
 
 /** GET a public page. Every redirect goes through the same checks. */
-async function fetchPublic(address, accept = 'text/html,*/*', request = requestOnce) {
+async function fetchPublic(address, accept = 'text/html,*/*', { request = requestOnce, timeout } = {}) {
   let url = checkUrl(address);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    const { status, location, body } = await request(url, accept);
+    const { status, location, body } = await request(url, accept, timeout);
     if (![301, 302, 303, 307, 308].includes(status) || !location) return { status, body, url: url.href };
     url = checkUrl(new URL(location, url).href);
   }
@@ -171,13 +186,14 @@ const PROBES = {
     return prices.size >= (expect === 'tiers' ? 2 : 1) ? yes(`The page at ${host} shows ${prices.size === 1 ? 'a price' : `${prices.size} prices`}.`) : unsure(none);
   },
 
-  async mail({ domain }, { resolveMx }) {
+  async mail({ domain }, { resolveMx, mailLookupWorks }) {
     if (!/^[\w-]+(?:\.[\w-]+)+$/.test(domain)) return unsure('The address could not be read.');
+    const none = async () => ((await mailLookupWorks()) ? no(`${domain} does not accept mail.`) : unsure(`${domain} could not be looked up.`));
     try {
       const records = await resolveMx(domain);
-      return records.some((r) => r.exchange) ? yes(`${domain} accepts mail; no message was sent.`) : no(`${domain} does not accept mail.`);
+      return records.some((r) => r.exchange) ? yes(`${domain} accepts mail; no message was sent.`) : await none();
     } catch (err) {
-      return ['ENOTFOUND', 'ENODATA'].includes(err.code) ? no(`${domain} does not accept mail.`) : unsure(`${domain} could not be looked up.`);
+      return ['ENOTFOUND', 'ENODATA'].includes(err.code) ? none() : unsure(`${domain} could not be looked up.`);
     }
   },
 
@@ -241,7 +257,12 @@ const PROBES = {
   },
 };
 
-const hidden = (status) => (status === 404 ? 'GitHub shows no public repository here.' : `GitHub answered ${status}, so it could not be checked.`);
+const hidden = (status) => {
+  if (status === 404) return 'GitHub shows no public repository here.';
+  // 60 an hour for each address, which shared build machines often use up.
+  if (status === 403 || status === 429) return 'GitHub limits how often it can be asked without an account, and that limit is reached; try again in an hour.';
+  return `GitHub answered ${status}, so it could not be checked.`;
+};
 
 /** Look a package up, and make sure it is this repo's and not a namesake. */
 async function readPackage({ registry, name, slug }, { api }) {
@@ -274,11 +295,11 @@ function combine(results) {
 /**
  * Score a repo, then go and look at the proof it points to.
  * @param {string} repoRoot
- * @param {{fetcher?: Function, resolveMx?: Function}} [options] - replace the
- *   network, for tests
+ * @param {{fetcher?: Function, resolveMx?: Function, lookup?: Function}} [options] -
+ *   replace the network, for tests
  * @returns {Promise<object>} the same report as score(), with verification.ran
  */
-async function scoreVerified(repoRoot, { fetcher = fetchPublic, resolveMx = dns.promises.resolveMx } = {}) {
+async function scoreVerified(repoRoot, { fetcher = fetchPublic, resolveMx = dns.promises.resolveMx, lookup = dns.promises.lookup } = {}) {
   const offline = score(repoRoot);
   const ctx = buildContext(offline.repoRoot, listFiles(offline.repoRoot));
   const seen = new Map();
@@ -287,10 +308,34 @@ async function scoreVerified(repoRoot, { fetcher = fetchPublic, resolveMx = dns.
   const turn = () => (running < AT_ONCE ? (running++, Promise.resolve()) : new Promise((go) => waiting.push(go)));
   const free = () => (waiting.length ? waiting.shift()() : running--);
 
+  // Asked at most once a run, and only when a name was not found.
+  const once = (ask) => {
+    let answer;
+    return () => (answer = answer || ask().then(() => true, () => false));
+  };
+  const lookupWorks = once(() => Promise.all(KNOWN_HOSTS.map((name) => lookup(name))));
+  const mailLookupWorks = once(async () => {
+    const found = await Promise.all(KNOWN_MAIL.map((name) => resolveMx(name)));
+    if (!found.every((records) => records.length)) throw new Error('no mail records for known names');
+  });
+
+  const started = Date.now();
+  const patient = async (url, accept) => {
+    for (const [i, timeout] of TIMEOUTS.entries()) {
+      const left = MAX_TOTAL - (Date.now() - started);
+      if (left <= 0) throw new Error('out of time');
+      try {
+        return await fetcher(url, accept, { timeout: Math.min(timeout, left) });
+      } catch (err) {
+        if (i === TIMEOUTS.length - 1 || !TRANSIENT.has(err.code)) throw err;
+      }
+    }
+  };
+
   const get = (url, accept) => {
     if (!seen.has(url)) {
       if (seen.size >= MAX_REQUESTS) return Promise.reject(new Error('request limit reached'));
-      seen.set(url, turn().then(() => fetcher(url, accept)).finally(free));
+      seen.set(url, turn().then(() => patient(url, accept)).finally(free));
     }
     return seen.get(url);
   };
@@ -304,13 +349,14 @@ async function scoreVerified(repoRoot, { fetcher = fetchPublic, resolveMx = dns.
   };
 
   const slug = githubSlug(ctx);
-  const tools = { get, api, resolveMx, names: projectNames(ctx), slug };
+  const tools = { get, api, resolveMx, mailLookupWorks, names: projectNames(ctx), slug };
   const run = async (probe) => {
     try {
       return await PROBES[probe.type](probe, tools);
     } catch (err) {
+      if (err instanceof PrivateHere) return unsure('From here the link leads to a private address, so it was not opened.');
       if (err instanceof NotPublic) return no('The link does not lead to a public web address, so it was not opened.');
-      if (err.code === 'ENOTFOUND') return no('The domain does not exist.');
+      if (err.code === 'ENOTFOUND' && (await lookupWorks())) return no('The domain does not exist.');
       return unsure('It could not be reached, so it was not checked.');
     }
   };

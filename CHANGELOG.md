@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.4.1 (2027-01-01)
+
+Scores without `--verify` are the same as in 0.4.0.
+
+### Fixed
+
+- `--verify` on a machine where name lookup does not work no longer reads every
+  site as gone. A domain counts as gone only when two well-known names can be
+  found in the same run. The same goes for mail domains.
+- A public name that leads to a private address on this network is still not
+  opened, but no longer counts against the repo.
+- A slow answer gets a second, longer try, and a host with several addresses
+  gets more time for each.
+
+### Added
+
+- A shallow clone says so in every report, with the points it hides and how to
+  get them back. The README shows a GitHub Actions step with full history.
+
 ## 0.4.0 (2027-01-01)
 
 Scoring model v4. Scores are not comparable with earlier versions, and the

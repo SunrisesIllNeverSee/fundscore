@@ -157,6 +157,18 @@ function score(repoRoot, options = {}) {
         ? 'warn'
         : 'fail';
 
+  // Without history, steady work and team earn nothing. Say what that hides.
+  const noHistory = momentumChecks.filter((c) => c.status === 'unavailable' && c.weight > 0);
+  if (noHistory.length) {
+    const applicable = momentumChecks.filter((c) => c.status !== 'not_applicable').reduce((sum, c) => sum + c.weight, 0);
+    const hidden = Math.round((noHistory.reduce((sum, c) => sum + c.weight, 0) / applicable) * (momentumWeight / totalWeight) * 100);
+    notices.push(
+      (/shallow/i.test(noHistory[0].reason)
+        ? 'This is a shallow clone: the history is missing, so Git history is not available here. Run `git fetch --unshallow`, or set `fetch-depth: 0` on actions/checkout, and score again.'
+        : `Git history is not available here. ${noHistory[0].reason}`) + ` Up to ${hidden} points for steady work and team are not counted.`,
+    );
+  }
+
   // Investor lens report (round-specific gap analysis)
   const lensReport = buildLensReport(lens.round, {
     artifacts: checks,

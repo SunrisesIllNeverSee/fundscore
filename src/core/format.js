@@ -48,6 +48,7 @@ function toImprovements(report) {
   return [
     `fundscore improve: ${report.scores.overallScore}/100 now`,
     `  ${verificationLine(report)}`,
+    ...(report.notices || []).map((n) => `  Note: ${n}`),
     '',
     ...(fixes.length ? ['  Missing proof, biggest gain first', '', ...fixes.flatMap(row)] : ['  Nothing left to prove.']),
     ...(slow.length ? ['', '  Takes people and weeks', ...slow.map((f) => `  +${f.delta.toFixed(1).padStart(4)}  ${f.label} (${f.reason})`)] : []),
@@ -185,8 +186,6 @@ function toSummary(report) {
     line('Momentum', 'momentumScore', report.momentum.checks),
     line('Business', 'businessScore', report.business.checks),
   ];
-  if (report.momentum.checks.some((c) => c.status === 'unavailable'))
-    lines.push('  Git history is not available here, so team and activity earn nothing. Run on a full clone.');
 
   if (lensReport) {
     lines.push(
