@@ -829,6 +829,8 @@ describe('team and momentum (model v3)', () => {
     expect(at('![chat](https://img.shields.io/discord/123)')).toBe(false);
     expect(at('Uses https://github.com/slack/bolt')).toBe(false);
     expect(at('```\nhttps://discord.gg/abc\n```')).toBe(false);
+    expect(at('<!-- https://discord.gg/abc\nstill hidden --> shown')).toBe(false);
+    expect(at('<!-- a --> https://discord.gg/abc <!-- b -->')).toBe(true);
   });
 });
 

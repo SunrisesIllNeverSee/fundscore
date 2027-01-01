@@ -65,16 +65,15 @@ function visibleLines(ctx, name = 'README.md') {
   let fence = null;
   let comment = false;
   content.split(/\r?\n/).forEach((raw, i) => {
-    let text = raw;
-    if (comment) {
-      if (!text.includes('-->')) return;
-      text = text.slice(text.indexOf('-->') + 3);
-      comment = false;
-    }
-    text = text.replace(/<!--.*?-->/g, '');
-    if (text.includes('<!--')) {
-      comment = true;
-      text = text.slice(0, text.indexOf('<!--'));
+    // Keep only what stands outside HTML comments, which may span lines.
+    let text = '';
+    let at = 0;
+    while (at < raw.length) {
+      const edge = raw.indexOf(comment ? '-->' : '<!--', at);
+      if (!comment) text += raw.slice(at, edge < 0 ? raw.length : edge);
+      if (edge < 0) break;
+      at = edge + (comment ? 3 : 4);
+      comment = !comment;
     }
     const marker = text.trim().match(/^(`{3,}|~{3,})/);
     if (marker) {
