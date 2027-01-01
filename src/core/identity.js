@@ -8,6 +8,12 @@ const { listFiles } = require('./loader');
 
 const GITHUB = /github\.com[:/]+([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:[/#?"'\s]|$)/i;
 
+/** owner/name in a GitHub address of any form, or null. */
+function slugIn(text) {
+  const m = String(text || '').match(GITHUB);
+  return m ? `${m[1]}/${m[2]}` : null;
+}
+
 /** Deep listing for things that sit far down the tree, read on first use. */
 function allFiles(ctx) {
   if (!ctx.allFiles) {
@@ -37,8 +43,7 @@ function githubSlug(ctx) {
     // no git, no remote
   }
   const pkg = json(ctx.readFile('package.json'));
-  const m = [remote, pkg.repository?.url || pkg.repository].map((t) => String(t || '').match(GITHUB)).find(Boolean);
-  ctx.slug = m ? `${m[1]}/${m[2]}` : null;
+  ctx.slug = slugIn(remote) || slugIn(pkg.repository?.url || pkg.repository);
   return ctx.slug;
 }
 
@@ -89,4 +94,4 @@ function projectNames(ctx) {
   return [...names].filter((n) => n.length >= 3 && n.length <= 40 && !GENERIC.has(n));
 }
 
-module.exports = { allFiles, githubSlug, packages, projectNames, bare };
+module.exports = { allFiles, githubSlug, slugIn, packages, projectNames, bare };

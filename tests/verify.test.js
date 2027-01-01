@@ -131,6 +131,14 @@ describe('scoreVerified', () => {
     expect(c.releases.level).not.toBe('proven');
   });
 
+  test('a package name that is really a path is never asked for', async () => {
+    const asked = [];
+    const fetcher = async (url) => { asked.push(url); return { status: 200, body: '{}' }; };
+    const pkg = JSON.stringify({ name: '../-/whoami?x=', version: '1.0.0', main: 'a.js' });
+    await scoreVerified(repo({ 'package.json': pkg }), { fetcher, resolveMx: mx });
+    expect(asked.filter((u) => /npmjs/.test(u))).toEqual([]);
+  });
+
   test('a red main branch is not a passing one', async () => {
     const key = Object.keys(GOOD).find((k) => /actions\/runs/.test(k));
     const pages = { ...GOOD, [key]: { workflow_runs: [{ head_branch: 'main', head_sha: 'a', conclusion: 'failure' }, { head_branch: 'main', head_sha: 'a', conclusion: 'success' }] } };

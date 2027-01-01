@@ -6,7 +6,7 @@ const https = require('https');
 const net = require('net');
 const { listFiles } = require('./loader');
 const { score, buildContext } = require('./scorer');
-const { githubSlug, projectNames, bare } = require('./identity');
+const { githubSlug, slugIn, projectNames, bare } = require('./identity');
 
 /**
  * Outside proof, only when asked for (--verify).
@@ -228,10 +228,10 @@ const PROBES = {
   async downloads(probe, tools) {
     const found = await readPackage(probe, tools);
     if (found.trouble) return unsure(found.trouble.detail);
-    const name = encodeURIComponent(probe.name).replace('%40', '@');
+    const { name } = probe;
     const count =
       probe.registry === 'npm'
-        ? Number((await tools.api(`https://api.npmjs.org/downloads/point/last-month/${name.replace('%2F', '/')}`)).data?.downloads)
+        ? Number((await tools.api(`https://api.npmjs.org/downloads/point/last-month/${name}`)).data?.downloads)
         : probe.registry === 'pypi'
           ? Number((await tools.api(`https://pypistats.org/api/packages/${name}/recent`)).data?.data?.last_month)
           : Math.round(found.downloads90 / 3);
@@ -245,18 +245,19 @@ const hidden = (status) => (status === 404 ? 'GitHub shows no public repository 
 
 /** Look a package up, and make sure it is this repo's and not a namesake. */
 async function readPackage({ registry, name, slug }, { api }) {
-  const id = encodeURIComponent(name).replace('%40', '@');
   const where = { npm: 'npm', pypi: 'PyPI', crates: 'crates.io' }[registry];
+  // Anything else is not a package name, and would change the address asked.
+  if (!/^(?:@[\w-][\w.-]*\/)?[\w-][\w.-]*$/.test(name)) return { trouble: unsure(`The name in the package file is not one ${where} can have.`) };
   const address = {
-    npm: `https://registry.npmjs.org/${id}`,
-    pypi: `https://pypi.org/pypi/${id}/json`,
-    crates: `https://crates.io/api/v1/crates/${id}`,
+    npm: `https://registry.npmjs.org/${name}`,
+    pypi: `https://pypi.org/pypi/${name}/json`,
+    crates: `https://crates.io/api/v1/crates/${name}`,
   }[registry];
   const { status, data } = await api(address);
   if (status === 404) return { trouble: no(`No package with this name on ${where}.`) };
   if (status !== 200 || !data) return { trouble: unsure(`${where} could not be read.`) };
   const links = { npm: [data.repository?.url, data.repository, data.homepage], pypi: [data.info?.home_page, ...Object.values(data.info?.project_urls || {})], crates: [data.crate?.repository, data.crate?.homepage] }[registry];
-  const ours = slug && links.some((l) => new RegExp(`github(?:\\.com)?[:/]${slug.replace(/[.]/g, '\\.')}(?:\\.git)?(?:[/#?]|$)`, 'i').test(String(l || '')));
+  const ours = slug && links.some((link) => slugIn(link)?.toLowerCase() === slug.toLowerCase());
   if (!ours) return { trouble: unsure(`A package with this name is on ${where}, but its page does not point back to this repo.`) };
   const versions = { npm: () => Object.keys(data.versions || {}), pypi: () => Object.keys(data.releases || {}), crates: () => data.versions || [] }[registry]().length;
   return { where, versions, downloads90: Number(data.crate?.recent_downloads) };
