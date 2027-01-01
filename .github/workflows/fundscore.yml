@@ -41,6 +41,14 @@ jobs:
       - name: Run fundscore (JSON report)
         run: node bin/fundscore.js --json > fundscore-report.json
 
+      # Opens the links this README gives as proof. Only on pushes, and a site
+      # that is down must not fail the build.
+      - name: Look for proof outside the repo
+        if: github.event_name == 'push'
+        continue-on-error: true
+        run: |
+          { echo '```'; node bin/fundscore.js improve --verify; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Post PR comment with report
         if: github.event_name == 'pull_request'
         uses: actions/github-script@v9

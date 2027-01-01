@@ -21,6 +21,7 @@
 # businessWeights:
 #   monetization-clarity: 2
 #   traction-evidence: 2
+#   pricing-power: 1
 
 # Mark specific checks as required (fail status if they don't pass)
 # required:

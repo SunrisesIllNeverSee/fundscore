@@ -1,8 +1,8 @@
 {
   "$schema": "https://raw.githubusercontent.com/modelcontextprotocol/registry/main/docs/reference/server-json/generic-server-json.schema.json",
   "name": "io.github.SunrisesIllNeverSee/fundscore",
-  "description": "Lighthouse for repos — deterministic investor-readiness scoring (0-100) via MCP. 3 tools: score_repo (score a repo), get_fix_plan (scaffold plan for missing docs), apply_fixes (create template files). All local, no auth.",
-  "version": "0.3.0",
+  "description": "Lighthouse for repos — deterministic investor-readiness scoring (0-100) via MCP. 3 tools: score_repo (score a repo), get_fix_plan (what proof is missing), apply_fixes (create template files). Local by default, no auth.",
+  "version": "0.4.0",
   "homepage": "https://github.com/SunrisesIllNeverSee/fundscore",
   "license": "MIT",
   "author": {
@@ -32,7 +32,7 @@
     },
     {
       "name": "get_fix_plan",
-      "description": "Get a scaffold plan for missing investor-readiness docs. Returns the list of template files that would be created, which checks each fixes, and the score delta. Read-only.",
+      "description": "Improve the score: the proof each check still lacks and the points it would add, biggest gain first, plus the template files that would fill a gap. Read-only.",
       "title": "Get fix plan",
       "annotations": {
         "readOnlyHint": true,

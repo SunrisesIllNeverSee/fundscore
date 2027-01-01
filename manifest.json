@@ -1,7 +1,7 @@
 {
   "mcpb_version": "0.1",
   "name": "fundscore",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Lighthouse for repos — deterministic investor-readiness scoring (0-100) via MCP. 3 tools: score_repo, get_fix_plan, apply_fixes.",
   "author": {
     "name": "SunrisesIllNeverSee",
@@ -23,7 +23,7 @@
     },
     {
       "name": "get_fix_plan",
-      "description": "Get a scaffold plan for missing investor-readiness docs. Returns the list of template files that would be created, which checks each fixes, and the score delta. Read-only.",
+      "description": "Improve the score: the proof each check still lacks and the points it would add, biggest gain first, plus the template files that would fill a gap. Read-only.",
       "title": "Get fix plan"
     },
     {

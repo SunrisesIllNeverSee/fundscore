@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.4.0 (2027-01-01)
+
+Scoring model v4. Scores are not comparable with earlier versions, and the
+history command does not compare across them.
+
+### Added
+
+- Levels of evidence. A claim earns a third of a check, something to look at
+  earns two thirds, and only proof earns it all. Countable things such as test
+  files and active weeks earn part of the points on the way.
+- `--verify` opens the proof a repo points to: its live site, docs, pricing page
+  and chat, its latest CI run, its packages and their downloads. Off by default.
+  It contacts public addresses only, sends no credentials, and repeats nothing a
+  page says.
+- `fundscore improve` lists the proof each check still lacks and the points it
+  would add, biggest gain first. The same list is in the Markdown report and in
+  the `get_fix_plan` MCP tool.
+- `recession-resilience`, `pricing-power`, `tech-enabled-margins` and
+  `contingency-depth` are back, each asking for something a reader can check.
+- `readme-writing`: is the README easy to take in?
+- `verify` on the `score_repo` and `get_fix_plan` MCP tools.
+
+### Changed
+
+- On 147 repositories no version had seen, a company that raised scores above
+  one that did not 96% of the time; on the repositories held back earlier, 89%,
+  as before. Pairs of the same size and age: 86%. See [docs/TUNING.md](docs/TUNING.md).
+- In the JSON report every check has `level`, `credit` and, when points are
+  missing, `proof`. Business checks no longer use the status `documented`.
+- `callTool` for the two reading MCP tools returns a promise.
+- A license named only in the README, without a license file, is a claim.
+- A picture in the README has to exist in the repo or be a link.
+
 ## 0.3.0 (2027-01-01)
 
 Scoring model v3. Scores are not comparable with earlier versions, and the

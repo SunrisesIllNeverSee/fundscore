@@ -60,7 +60,7 @@ const ROUND_CHECKLISTS = {
       'security',
       'audience-customer',
     ],
-    bonus: ['monetization-clarity', 'hosted-offer', 'contact-route', 'traction-evidence', 'market-evidence', 'roadmap', 'architecture'],
+    bonus: ['monetization-clarity', 'hosted-offer', 'contact-route', 'traction-evidence', 'market-evidence', 'roadmap', 'architecture', 'pricing-power', 'recession-resilience', 'tech-enabled-margins'],
   },
   'series-a': {
     label: 'Series A',
@@ -94,7 +94,7 @@ const ROUND_CHECKLISTS = {
       'hosted-offer',
       'audience-customer',
     ],
-    bonus: ['architecture', 'market-evidence', 'contact-route', 'roadmap'],
+    bonus: ['architecture', 'market-evidence', 'contact-route', 'roadmap', 'pricing-power', 'recession-resilience', 'tech-enabled-margins', 'contingency-depth'],
   },
   grant: {
     label: 'Grant',
@@ -103,7 +103,7 @@ const ROUND_CHECKLISTS = {
       'Programs want an open license, a clear public benefit, and a credible plan to do the work and keep it going.',
     required: ['readme-exists', 'readme-oneliner', 'open-license', 'audience-customer'],
     expected: ['roadmap', 'steady-work', 'tests', 'ci', 'security', 'documentation', 'contributing', 'readme-start'],
-    bonus: ['traction-evidence', 'active-team', 'community-channel', 'releases', 'issue-forms', 'architecture'],
+    bonus: ['traction-evidence', 'active-team', 'community-channel', 'releases', 'issue-forms', 'architecture', 'contingency-depth'],
   },
   unknown: {
     label: 'General',
