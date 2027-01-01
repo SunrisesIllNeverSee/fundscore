@@ -1,0 +1,61 @@
+name: Publish to npm
+
+# Run it by hand from main: Actions -> Publish to npm -> Run workflow.
+# npm trusts this exact filename (npmjs.com -> fundscore -> Trusted Publisher),
+# so renaming the file breaks publishing until that setting is updated.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to publish (must match package.json)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing, no stored token
+    steps:
+      - name: Publish from main only
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Publishing runs from main only. This run was started from $GITHUB_REF."
+          exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          # No registry-url: it writes an empty auth token line to .npmrc that
+          # defeats trusted publishing. No cache in a job that can publish.
+          package-manager-cache: false
+
+      - name: Install the npm version trusted publishing needs
+        run: npm install -g npm@11.5.1
+
+      - name: Check the version
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          PACKAGE_VERSION=$(node -p "require('./package.json').version")
+          if [[ "$RELEASE_VERSION" != "$PACKAGE_VERSION" ]]; then
+            echo "::error::package.json is at $PACKAGE_VERSION, not $RELEASE_VERSION."
+            exit 1
+          fi
+
+      - run: npm ci
+      - run: npm test
+      - run: npm publish --access public --provenance
