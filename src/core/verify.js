@@ -257,7 +257,12 @@ const PROBES = {
   },
 };
 
-const hidden = (status) => (status === 404 ? 'GitHub shows no public repository here.' : `GitHub answered ${status}, so it could not be checked.`);
+const hidden = (status) => {
+  if (status === 404) return 'GitHub shows no public repository here.';
+  // 60 an hour for each address, which shared build machines often use up.
+  if (status === 403 || status === 429) return 'GitHub limits how often it can be asked without an account, and that limit is reached; try again in an hour.';
+  return `GitHub answered ${status}, so it could not be checked.`;
+};
 
 /** Look a package up, and make sure it is this repo's and not a namesake. */
 async function readPackage({ registry, name, slug }, { api }) {

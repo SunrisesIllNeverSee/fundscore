@@ -451,6 +451,9 @@ fetches only the last commit, and then steady work and team cannot be counted.
 - run: npx -y fundscore --md >> "$GITHUB_STEP_SUMMARY"
 ```
 
+With `--verify` on a shared build machine, GitHub's limit for anonymous requests may
+already be used up. Those checks then read as not confirmed, and cost nothing.
+
 ---
 
 ## Design principles
