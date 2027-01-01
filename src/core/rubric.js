@@ -2,6 +2,12 @@
 
 const { execSync } = require('child_process');
 const { claimLines } = require('./evidence');
+const {
+  findDocument,
+  thinReason,
+  hasSection,
+  isSubstantive,
+} = require('./substance');
 
 /**
  * Coverage rubric — deterministic checklist-based scoring (0-100).
@@ -12,6 +18,19 @@ const { claimLines } = require('./evidence');
  *   required  — whether failing this check is a hard deduction
  *   check(ctx) — function returning { pass: boolean, evidence: string[], reason: string }
  */
+
+const LICENSE_TEXT =
+  /\b(?:MIT|Apache|BSD|[AL]?GPL|MPL|ISC|BSL|EUPL|Unlicense|CC0|CC[- ]BY|Creative Commons|Business Source|Elastic License|PolyForm)\b|all\s+rights\s+reserved|proprietary|copyright\s+(?:\(c\)|©|\d{4})/i;
+
+// A test file has to contain a test, not just be named like one.
+const TEST_CONTENT =
+  /\b(?:describe|it|test|expect|assert\w*|should)\b\s*[.(!]|\bassert\b|\bdef\s+test|\bclass\s+Test|\bfunc\s+Test|#\[(?:\w+::)?test/;
+
+function findTest(ctx, pattern) {
+  return ctx.files.find(
+    (f) => pattern.test(f) && TEST_CONTENT.test(ctx.readFile(f) || ''),
+  );
+}
 
 const DEFAULT_CHECKS = [
   {
@@ -132,11 +151,9 @@ const DEFAULT_CHECKS = [
         'docs/FUNDING.md',
         'docs/ROADMAP.md',
       ];
-      for (const c of candidates) {
-        const found = ctx.findFile(c);
-        if (found)
-          return { pass: true, evidence: [found], reason: `Found ${found}.` };
-      }
+      const { found, thin } = findDocument(ctx, candidates);
+      if (found)
+        return { pass: true, evidence: [found], reason: `Found ${found}.` };
       for (const c of ['PLAN.md', 'docs/PLAN.md']) {
         const found = ctx.findFile(c);
         if (found && /^#{1,6}\s+(?:phase|milestone|roadmap)\b/im.test(ctx.readFile(found) || '')) return { pass: true, evidence: [found], reason: 'Plan with explicit phase/milestone headings found; funding ask not verified.' };
@@ -144,7 +161,7 @@ const DEFAULT_CHECKS = [
       return {
         pass: false,
         evidence: [],
-        reason: 'No FUNDING.md or ROADMAP.md found.',
+        reason: thin ? thinReason(thin) : 'No FUNDING.md or ROADMAP.md found.',
       };
     },
   },
@@ -161,14 +178,12 @@ const DEFAULT_CHECKS = [
         'docs/MARKET.md',
         'MARKET.md',
       ];
-      for (const c of candidates) {
-        const found = ctx.findFile(c);
-        if (found)
-          return { pass: true, evidence: [found], reason: `Found ${found}.` };
-      }
+      const { found, thin } = findDocument(ctx, candidates);
+      if (found)
+        return { pass: true, evidence: [found], reason: `Found ${found}.` };
       const readme = ctx.readFile('README.md') || '';
       if (
-        /##?\s*(comparable|competitor|market|comps|landscape)/i.test(readme)
+        hasSection(readme, /^(?:\W*)(comparable|competitor|market|comps|landscape)/i)
       ) {
         return {
           pass: true,
@@ -183,7 +198,7 @@ const DEFAULT_CHECKS = [
       return {
         pass: false,
         evidence: [],
-        reason: 'No market/comparables document or README section found.',
+        reason: thin ? thinReason(thin) : 'No market/comparables document or README section found.',
       };
     },
   },
@@ -199,13 +214,11 @@ const DEFAULT_CHECKS = [
         'docs/RISKS.md',
         'LIMITATIONS.md',
       ];
-      for (const c of candidates) {
-        const found = ctx.findFile(c);
-        if (found)
-          return { pass: true, evidence: [found], reason: `Found ${found}.` };
-      }
+      const { found, thin } = findDocument(ctx, candidates);
+      if (found)
+        return { pass: true, evidence: [found], reason: `Found ${found}.` };
       const readme = ctx.readFile('README.md') || '';
-      if (/##?\s*(risk|limitation|caveat|honest|warning)/i.test(readme)) {
+      if (hasSection(readme, /^(?:\W*)(risk|limitation|caveat|honest|warning)/i)) {
         return {
           pass: true,
           evidence: ['README.md'],
@@ -215,7 +228,7 @@ const DEFAULT_CHECKS = [
       return {
         pass: false,
         evidence: [],
-        reason: 'No risks/limitations document found.',
+        reason: thin ? thinReason(thin) : 'No risks/limitations document found.',
       };
     },
   },
@@ -225,14 +238,19 @@ const DEFAULT_CHECKS = [
     weight: 5,
     required: false,
     check(ctx) {
+      let empty = null;
       const licenseFiles = ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'COPYING'];
       for (const f of licenseFiles) {
-        if (ctx.findFile(f))
-          return { pass: true, evidence: [f], reason: `${f} found.` };
+        const found = ctx.findFile(f);
+        if (!found) continue;
+        const text = ctx.readFile(found) || '';
+        if (LICENSE_TEXT.test(text) || isSubstantive(text))
+          return { pass: true, evidence: [found], reason: `${found} found.` };
+        empty = empty || found;
       }
       const readme = ctx.readFile('README.md') || '';
       if (
-        /licen[sc]e|copyright|all\s+rights\s+reserved|proprietary/i.test(readme)
+        LICENSE_TEXT.test(readme)
       ) {
         return {
           pass: true,
@@ -243,7 +261,9 @@ const DEFAULT_CHECKS = [
       return {
         pass: false,
         evidence: [],
-        reason: 'No license file or licensing mention found.',
+        reason: empty
+          ? `${empty} exists but names no license.`
+          : 'No license file or licensing mention found.',
       };
     },
   },
@@ -258,7 +278,10 @@ const DEFAULT_CHECKS = [
       if (pkg) {
         try {
           const parsed = JSON.parse(pkg);
-          if (parsed.scripts && parsed.scripts.test) {
+          if (
+            parsed.scripts?.test &&
+            !/no test specified/i.test(parsed.scripts.test)
+          ) {
             return {
               pass: true,
               evidence: ['package.json'],
@@ -270,8 +293,9 @@ const DEFAULT_CHECKS = [
         }
       }
       // JS test files
-      const jsTest = ctx.files.find((f) =>
-        /__tests__|\.test\.[jt]s$|\.spec\.[jt]s$|vitest|jest/.test(f),
+      const jsTest = findTest(
+        ctx,
+        /__tests__|\.(?:test|spec)\.[cm]?[jt]sx?$/,
       );
       if (jsTest)
         return {
@@ -280,11 +304,7 @@ const DEFAULT_CHECKS = [
           reason: 'JS test files detected.',
         };
       // Python: pytest, unittest, tox, nox
-      const pyTest = ctx.files.find((f) =>
-        /test_.*\.py$|.*_test\.py$|conftest\.py$|pytest\.ini$|tox\.ini$|noxfile\.py$|setup\.cfg$/.test(
-          f,
-        ),
-      );
+      const pyTest = findTest(ctx, /test_[^/]*\.py$|_test\.py$/);
       if (pyTest)
         return {
           pass: true,
@@ -294,7 +314,7 @@ const DEFAULT_CHECKS = [
       // Rust: cargo test
       if (
         ctx.findFile('Cargo.toml') &&
-        ctx.files.some((f) => f.startsWith('tests/'))
+        findTest(ctx, /^(?:tests|src|crates)\/.*\.rs$/)
       ) {
         return {
           pass: true,
@@ -303,7 +323,7 @@ const DEFAULT_CHECKS = [
         };
       }
       // Go: _test.go files
-      const goTest = ctx.files.find((f) => /_test\.go$/.test(f));
+      const goTest = findTest(ctx, /_test\.go$/);
       if (goTest)
         return {
           pass: true,
@@ -350,7 +370,8 @@ const DEFAULT_CHECKS = [
       }
       // CI config (any language)
       const ciFile = ctx.files.find((f) =>
-        /\.github\/workflows\/.*\.ya?ml$/.test(f),
+        /\.github\/workflows\/.*\.ya?ml$/.test(f) &&
+        /^\s*(?:-\s*)?(?:run|uses):/m.test(ctx.readFile(f) || ''),
       );
       if (ciFile)
         return {
@@ -376,12 +397,17 @@ const DEFAULT_CHECKS = [
         '.github/SECURITY.md',
         'docs/SECURITY.md',
       ];
-      for (const c of candidates) {
-        if (ctx.findFile(c))
-          return { pass: true, evidence: [c], reason: `${c} found.` };
-      }
+      // A one-line policy is enough if it says where to report.
+      const { found, thin } = findDocument(
+        ctx,
+        candidates,
+        (text) => /[^\s@]+@[^\s@]+\.\w+|https?:\/\/\S+/.test(text),
+      );
+      if (found)
+        return { pass: true, evidence: [found], reason: `${found} found.` };
       const depScan = ctx.files.find((f) =>
-        /dependabot\.ya?ml|\.snyk|\.whitesource|renovate\.json/.test(f),
+        /dependabot\.ya?ml|\.snyk|\.whitesource|renovate\.json/.test(f) &&
+        /\w/.test(ctx.readFile(f) || ''),
       );
       if (depScan)
         return {
@@ -392,7 +418,7 @@ const DEFAULT_CHECKS = [
       return {
         pass: false,
         evidence: [],
-        reason: 'No SECURITY.md or dependency scanning config found.',
+        reason: thin ? thinReason(thin) : 'No SECURITY.md or dependency scanning config found.',
       };
     },
   },
@@ -463,11 +489,9 @@ const DEFAULT_CHECKS = [
         'HISTORY.md',
         'docs/CHANGELOG.md',
       ];
-      for (const c of candidates) {
-        const found = ctx.findFile(c);
-        if (found)
-          return { pass: true, evidence: [found], reason: `Found ${found}.` };
-      }
+      const { found, thin } = findDocument(ctx, candidates);
+      if (found)
+        return { pass: true, evidence: [found], reason: `Found ${found}.` };
       try {
         if (execSync('git rev-parse --is-shallow-repository', { cwd: ctx.repoRoot, encoding: 'utf8', stdio: ['pipe','pipe','pipe'] }).trim() === 'false') {
           const tags = execSync('git tag --merged HEAD --list', { cwd: ctx.repoRoot, encoding: 'utf8', stdio: ['pipe','pipe','pipe'] }).trim().split('\n').filter(t => /^v?\d+\.\d+\.\d+(?:[-+].*)?$/.test(t));
@@ -477,7 +501,7 @@ const DEFAULT_CHECKS = [
       return {
         pass: false,
         evidence: [],
-        reason: 'No changelog or release history found.',
+        reason: thin ? thinReason(thin) : 'No changelog or release history found.',
       };
     },
   },
@@ -492,12 +516,14 @@ const DEFAULT_CHECKS = [
         '.github/CONTRIBUTING.md',
         'docs/CONTRIBUTING.md',
       ];
-      for (const c of candidates) {
-        const found = ctx.findFile(c);
-        if (found)
-          return { pass: true, evidence: [found], reason: `Found ${found}.` };
-      }
-      return { pass: false, evidence: [], reason: 'No CONTRIBUTING.md found.' };
+      const { found, thin } = findDocument(ctx, candidates);
+      if (found)
+        return { pass: true, evidence: [found], reason: `Found ${found}.` };
+      return {
+        pass: false,
+        evidence: [],
+        reason: thin ? thinReason(thin) : 'No CONTRIBUTING.md found.',
+      };
     },
   },
   {
@@ -513,11 +539,9 @@ const DEFAULT_CHECKS = [
         'docs/DESIGN.md',
         'docs/architecture',
       ];
-      for (const c of candidates) {
-        const found = ctx.findFile(c);
-        if (found)
-          return { pass: true, evidence: [found], reason: `Found ${found}.` };
-      }
+      const { found, thin } = findDocument(ctx, candidates);
+      if (found)
+        return { pass: true, evidence: [found], reason: `Found ${found}.` };
       // Check for docs/ directory with multiple files
       const docsFiles = ctx.files.filter(
         (f) => f.startsWith('docs/') && /(?:architecture|technical[-_ ]design|system[-_ ]design|adr)[^/]*\.(md|rst|txt)$/i.test(f) && !/protocol|runbook|template|example/i.test(f),
@@ -532,7 +556,7 @@ const DEFAULT_CHECKS = [
       return {
         pass: false,
         evidence: [],
-        reason: 'No architecture or design documentation found.',
+        reason: thin ? thinReason(thin) : 'No architecture or design documentation found.',
       };
     },
   },

@@ -11,6 +11,24 @@ const { score } = require('../src/core/index');
 // Helpers
 // ---------------------------------------------------------------------------
 
+// Short but real documents: enough written text to count as evidence.
+const DOCS = {
+  funding:
+    '# Funding\nWe are raising a $1.5M seed round to hire two engineers and run twelve months of paid customer pilots.',
+  roadmap:
+    '# Roadmap\nNow: launch the hosted beta to ten design partners. Next: reach 1000 users and ship billing integrations.',
+  risks:
+    '# Risks\nLarger competitors could bundle this for free. Mitigation: focus on accountants, who need audit trails those tools lack.',
+  comps:
+    '# Comps\nCompetitor X raised $5M and serves enterprises. Competitor Y is cheaper but has no approval flow for small teams.',
+  contributing:
+    '# Contributing\nFork the repo, create a branch, run the test suite, and open a pull request describing what changed and why.',
+  changelog:
+    '# Changelog\n## [0.1.0]\n- Initial release with invoice import, scheduled reminders, a command line interface, and CSV export for accountants.',
+  architecture:
+    '# Architecture\nA Node.js CLI parses invoices into a local SQLite store; a worker sends reminders and retries failed deliveries.',
+};
+
 function makeTempRepo(files = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fundscore-mcp-test-'));
   for (const [rel, content] of Object.entries(files)) {
@@ -187,13 +205,13 @@ describe('callTool: get_fix_plan', () => {
       'README.md':
         '# Test\nA tool for customers.\nhttps://myapp.vercel.app\nContact: hello@test.com\n## Market\nCompetitors: X. TAM: $10B.\n## License\nMIT',
       LICENSE: 'MIT',
-      'FUNDING.md': '# Funding\nSeed $1.5M.',
-      'ROADMAP.md': '# Roadmap\nQ1: Launch.',
-      'RISKS.md': '# Risks\nRisk: competition.',
-      'COMPARABLES.md': '# Comps\nX: $5M.',
+      'FUNDING.md': DOCS.funding,
+      'ROADMAP.md': DOCS.roadmap,
+      'RISKS.md': DOCS.risks,
+      'COMPARABLES.md': DOCS.comps,
       'SECURITY.md': '# Security\nReport to security@test.com',
-      'CONTRIBUTING.md': '# Contributing\nFork and PR.',
-      'CHANGELOG.md': '# Changelog\n## [0.1.0]\n- Initial',
+      'CONTRIBUTING.md': DOCS.contributing,
+      'CHANGELOG.md': DOCS.changelog,
     });
     const result = callTool('get_fix_plan', { repoPath: dir });
     // Some checks may still fail (git-activity, contributor-count) but
@@ -313,13 +331,13 @@ describe('callTool: apply_fixes', () => {
       'README.md':
         '# Test\nA tool for customers.\nhttps://myapp.vercel.app\nContact: hello@test.com\n## Market\nCompetitors: X. TAM: $10B.\n## License\nMIT',
       LICENSE: 'MIT',
-      'FUNDING.md': '# Funding\nSeed $1.5M.',
-      'ROADMAP.md': '# Roadmap\nQ1: Launch.',
-      'RISKS.md': '# Risks\nRisk: competition.',
-      'COMPARABLES.md': '# Comps\nX: $5M.',
+      'FUNDING.md': DOCS.funding,
+      'ROADMAP.md': DOCS.roadmap,
+      'RISKS.md': DOCS.risks,
+      'COMPARABLES.md': DOCS.comps,
       'SECURITY.md': '# Security\nReport to security@test.com',
-      'CONTRIBUTING.md': '# Contributing\nFork and PR.',
-      'CHANGELOG.md': '# Changelog\n## [0.1.0]\n- Initial',
+      'CONTRIBUTING.md': DOCS.contributing,
+      'CHANGELOG.md': DOCS.changelog,
     });
     const result = callTool('apply_fixes', { repoPath: dir, dryRun: false });
     expect(result.files).toHaveLength(0);

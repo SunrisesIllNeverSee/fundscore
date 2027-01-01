@@ -29,6 +29,7 @@ const {
 
 const { score } = require('../core/index');
 const { getFixPlan } = require('../core/templates');
+const { bodyWords } = require('../core/substance');
 
 // --- Tool definitions ---
 
@@ -78,7 +79,7 @@ const TOOLS = [
       'Create template files for missing investor-readiness docs.',
       'Generates scaffold templates (FUNDING.md, ROADMAP.md, RISKS.md, SECURITY.md, etc.)',
       'that the founder can fill in. Use dryRun=true to preview without writing.',
-      'Does not overwrite existing files unless force=true.',
+      'Never overwrites a file that has text in it; force=true replaces empty ones.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -178,6 +179,7 @@ function buildAgentReport(report) {
     scoringVersion: report.scoringVersion,
     overallScore: scores.overallScore,
     status,
+    product: report.product,
     scale: '0-100',
     thresholds,
     asterisk:
@@ -319,7 +321,19 @@ function handleApplyFixes(args) {
       results.push({
         file: item.file,
         status: 'skipped',
-        reason: 'already exists (use force=true to overwrite)',
+        reason: 'already exists (use force=true to replace it if empty)',
+      });
+      skipped++;
+      continue;
+    }
+    if (
+      fs.existsSync(fullPath) &&
+      bodyWords(fs.readFileSync(fullPath, 'utf8')).length > 0
+    ) {
+      results.push({
+        file: item.file,
+        status: 'skipped',
+        reason: 'has text in it; add to it instead (force only replaces empty files)',
       });
       skipped++;
       continue;

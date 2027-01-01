@@ -22,6 +22,24 @@ const { getFixPlan } = require('../src/core/templates');
 // Helpers
 // ---------------------------------------------------------------------------
 
+// Short but real documents: enough written text to count as evidence.
+const DOCS = {
+  funding:
+    '# Funding\nWe are raising a $1.5M seed round to hire two engineers and run twelve months of paid customer pilots.',
+  roadmap:
+    '# Roadmap\nNow: launch the hosted beta to ten design partners. Next: reach 1000 users and ship billing integrations.',
+  risks:
+    '# Risks\nLarger competitors could bundle this for free. Mitigation: focus on accountants, who need audit trails those tools lack.',
+  comps:
+    '# Comps\nCompetitor X raised $5M and serves enterprises. Competitor Y is cheaper but has no approval flow for small teams.',
+  contributing:
+    '# Contributing\nFork the repo, create a branch, run the test suite, and open a pull request describing what changed and why.',
+  changelog:
+    '# Changelog\n## [0.1.0]\n- Initial release with invoice import, scheduled reminders, a command line interface, and CSV export for accountants.',
+  architecture:
+    '# Architecture\nA Node.js CLI parses invoices into a local SQLite store; a worker sends reminders and retries failed deliveries.',
+};
+
 function makeTempRepo(files = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fundscore-test-'));
   for (const [rel, content] of Object.entries(files)) {
@@ -224,14 +242,14 @@ describe('runRubric', () => {
       ].join('\n'),
       LICENSE: 'MIT',
       'FUNDING.md':
-        '# Funding\nSeed round $1.5M. Recurring revenue subscription model. $50k MRR.',
-      'ROADMAP.md': '# Roadmap\nNow: Launch. Next: 1000 users.',
-      'RISKS.md': '# Risks\nRisk: competition. Mitigation: moat.',
-      'COMPARABLES.md': '# Comps\nCompetitor X: $5M funding.',
+        DOCS.funding,
+      'ROADMAP.md': DOCS.roadmap,
+      'RISKS.md': DOCS.risks,
+      'COMPARABLES.md': DOCS.comps,
       'SECURITY.md': '# Security\nReport to security@example.com',
-      'CONTRIBUTING.md': '# Contributing\nFork and PR.',
-      'CHANGELOG.md': '# Changelog\n## [0.1.0]\n- Initial',
-      'ARCHITECTURE.md': '# Architecture\nNode.js CLI.',
+      'CONTRIBUTING.md': DOCS.contributing,
+      'CHANGELOG.md': DOCS.changelog,
+      'ARCHITECTURE.md': DOCS.architecture,
       'package.json': JSON.stringify({ scripts: { test: 'jest' } }),
     });
     const { findFile, readFile, listFiles } = require('../src/core/loader');
@@ -248,7 +266,7 @@ describe('runRubric', () => {
   });
 
   test('multi-language test detection: Python', () => {
-    dir = makeTempRepo({ 'README.md': '# x', 'test_app.py': 'import pytest' });
+    dir = makeTempRepo({ 'README.md': '# x', 'test_app.py': 'def test_total():\n    assert 1 + 1 == 2\n' });
     const { findFile, readFile, listFiles } = require('../src/core/loader');
     const ctx = {
       repoRoot: dir,
@@ -261,7 +279,7 @@ describe('runRubric', () => {
   });
 
   test('multi-language test detection: Go', () => {
-    dir = makeTempRepo({ 'README.md': '# x', 'main_test.go': 'package main' });
+    dir = makeTempRepo({ 'README.md': '# x', 'main_test.go': 'package main\nfunc TestTotal(t *testing.T) {}\n' });
     const { findFile, readFile, listFiles } = require('../src/core/loader');
     const ctx = {
       repoRoot: dir,
@@ -681,7 +699,7 @@ describe('evidence integrity regressions (model v2)', () => {
   });
 
   test('CI and dependency scanning files are visible', () => {
-    dir = makeTempRepo({'.github/workflows/ci.yml':'name: CI', '.github/dependabot.yml':'version: 2'});
+    dir = makeTempRepo({'.github/workflows/ci.yml':'name: CI\njobs:\n  test:\n    steps:\n      - run: npm test', '.github/dependabot.yml':'version: 2'});
     const c = checks(score(dir));
     expect(c['tests-or-ci']).toMatchObject({pass:true,evidence:['.github/workflows/ci.yml']});
     expect(c.security).toMatchObject({pass:true,evidence:['.github/dependabot.yml']});
@@ -756,5 +774,81 @@ describe('evidence integrity regressions (model v2)', () => {
     execFileSync('git',['clone','--depth','1','file://'+source,clone],{stdio:'ignore'});
     expect(checks(score(clone))['git-activity'].status).toBe('unavailable');
     expect(checks(score(source))['git-activity'].reason).toMatch(/2 commits/);
+  });
+});
+
+describe('substance: paperwork alone cannot pass', () => {
+  let dir;
+  afterEach(() => { if (dir) cleanupDir(dir); dir = null; });
+  const checks = report => Object.fromEntries(report.coverage.checks.map(c => [c.id, c]));
+  const shell = {
+    'README.md': [
+      '# Nothing',
+      'This repository contains no product and no code at all.',
+      'Contact: see https://example.com demo. Founder team. Architecture. Getting started install usage.',
+      '## Market',
+      'TAM market size competitors positioning growth rate. Pricing $10/mo subscription revenue. Recurring revenue moat fixed costs diversification. Switching costs retention CAC LTV upsell. Automation API scale margins. Runway contingency plan fallback. Customers users traction revenue.',
+      '## Risks',
+      'Limitations.',
+    ].join('\n\n'),
+    'test_x.py': 'x',
+  };
+  for (const f of ['SECURITY', 'ROADMAP', 'LICENSE', 'COMPARABLES', 'ARCHITECTURE', 'CHANGELOG', 'RISKS', 'CONTRIBUTING']) shell[f + '.md'] = '# ' + f + '\n';
+  const app = 'function total(items) {\n  let sum = 0;\n  for (const i of items) {\n    sum += i.price;\n  }\n  return sum;\n}\n';
+
+  test('an empty repo full of headings and buzzwords fails (scored 82 in v1)', () => {
+    dir = makeTempRepo(shell);
+    const r = score(dir);
+    expect(r.status).toBe('fail');
+    expect(r.scores.overallScore).toBeLessThanOrEqual(25);
+    expect(r.product.present).toBe(false);
+    for (const id of ['funding-or-roadmap', 'risks-honest', 'license', 'tests-or-ci', 'security', 'changelog', 'contributing', 'architecture']) {
+      expect([id, checks(r)[id].pass]).toEqual([id, false]);
+    }
+    expect(r.fixDeltas.find(f => f.id === 'product-present')).toBeDefined();
+    expect(toSummary(r)).toMatch(/none found, score capped/);
+  });
+
+  test('a token source file does not rescue the same repo', () => {
+    dir = makeTempRepo({ ...shell, 'src/app.js': app });
+    const r = score(dir);
+    expect(r.product).toMatchObject({ present: true, kind: 'code' });
+    expect(r.status).not.toBe('pass');
+  });
+
+  test('complete documents without any product are still capped', () => {
+    dir = makeTempRepo({ 'README.md': '# App\nWe build invoicing tools for accountants.', 'FUNDING.md': DOCS.funding, 'ROADMAP.md': DOCS.roadmap, 'RISKS.md': DOCS.risks, 'tests/app.test.js': 'test("x", () => { expect(1).toBe(1); });\n'.repeat(6) });
+    const r = score(dir);
+    expect(r.scores.overallScore).toBeLessThanOrEqual(25);
+    expect(r.status).toBe('fail');
+  });
+
+  test('a repo whose product is written content is not capped', () => {
+    const files = { 'README.md': '# Skills\nWriting skills for agents.' };
+    for (let i = 0; i < 5; i++) files[`skills/s${i}/SKILL.md`] = '# Skill\n' + (DOCS.comps + ' ' + DOCS.risks + ' ' + DOCS.contributing).replace(/#/g, '');
+    dir = makeTempRepo(files);
+    expect(score(dir).product).toMatchObject({ present: true, kind: 'content' });
+  });
+
+  test('source code in deep folders is found', () => {
+    dir = makeTempRepo({ 'README.md': '# App', 'src/main/java/com/acme/billing/core/Total.java': app });
+    expect(score(dir).product).toMatchObject({ present: true, kind: 'code' });
+  });
+
+  test('unedited scaffolds earn nothing until they are filled in', () => {
+    const { TEMPLATES } = require('../src/core/templates');
+    dir = makeTempRepo({ 'src/app.js': app });
+    for (const f of ['FUNDING.md', 'ROADMAP.md', 'RISKS.md', 'SECURITY.md', 'COMPARABLES.md']) fs.writeFileSync(path.join(dir, f), TEMPLATES[f](dir));
+    let c = checks(score(dir));
+    for (const id of ['funding-or-roadmap', 'risks-honest', 'security', 'market-comps']) expect([id, c[id].pass]).toEqual([id, false]);
+    expect(c['risks-honest'].reason).toMatch(/almost no content/);
+    fs.writeFileSync(path.join(dir, 'RISKS.md'), DOCS.risks);
+    c = checks(score(dir));
+    expect(c['risks-honest'].pass).toBe(true);
+  });
+
+  test('the npm default test script is not a test', () => {
+    dir = makeTempRepo({ 'package.json': JSON.stringify({ scripts: { test: 'echo "Error: no test specified" && exit 1' } }) });
+    expect(checks(score(dir))['tests-or-ci'].pass).toBe(false);
   });
 });

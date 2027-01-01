@@ -32,6 +32,7 @@ function toMarkdown(report) {
   // Headline score
   lines.push(
     `### ${statusEmoji} Overall Score: **${scores.overallScore}/100**`,
+    ...(report.product?.present === false ? ['', `> ❌ ${report.product.reason}`] : []),
   );
   lines.push('');
   lines.push(
@@ -165,6 +166,9 @@ function toSummary(report) {
   const lines = [
     `fundscore ${statusLabel}`,
     `  Overall  : ${scores.overallScore}/100`,
+    ...(report.product?.present === false
+      ? ['  Product  : none found, score capped']
+      : []),
     `  Artifacts: ${scores.artifactsScore.toFixed(1)}/100  (${passed}/${total} checks)`,
     `  Business : ${scores.businessScore.toFixed(1)}/100  (${bizPassed}/${bizTotal} checks)`,
     `  Quality  : ${scores.qualityScore.toFixed(1)}/100`,

@@ -22,6 +22,23 @@ not investment diligence or a valuation.
 | Reports hid evidence provenance and could conceal CLI failures. | Include status and file/line references, named round checks, model version and fail-visible CI. |
 | History could falsely compare scores from unlike models. | Label model versions and suppress cross-version trajectory. |
 
+## Follow-up, 2027-01-01: empty repositories
+
+A stress test scored a repo with no code, heading-only documents and a README of
+investor buzzwords at 82 on v1, and 55 (still a pass) with the corrections
+above. Files were checked for existing, not for saying anything.
+
+| Finding | Correction |
+| --- | --- |
+| Heading-only documents and unedited scaffolds passed. | Require at least 15 written words; a security policy may be shorter if it says where to report. |
+| A file named like a test passed with no test in it; so did npm's default test script. | Require test content, or a CI workflow that runs something. |
+| Any LICENSE file passed. | Require a named license or real terms. |
+| Nothing checked that the repo contains a product. | No source code and no body of content: status fails, overall capped at 25. |
+| `fix --force` could now reach short hand-written files. | It only replaces files with no text in them. |
+
+The same repo now scores 25 and fails. Scores of the 23 public projects used as a
+comparison set are unchanged by this follow-up.
+
 ## Validation
 
 The regression suite exercises false-positive claims, references, document

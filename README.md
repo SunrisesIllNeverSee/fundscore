@@ -117,7 +117,7 @@ fundscore --fail-below 50    # Exit 1 if score < 50
 
 fundscore fix                # Show scaffold plan for missing docs
 fundscore fix --apply        # Create missing doc templates
-fundscore fix --apply --force  # Overwrite existing docs
+fundscore fix --apply --force  # Replace existing docs that are empty
 
 fundscore history            # Show score over time
 fundscore history --save     # Save current score as a snapshot
@@ -190,7 +190,9 @@ No LLM, no external API. Pure text analysis.
 
 - Business checks distinguish **documented**, **mentioned**, and **missing**. Only qualifying explicit claims receive business-coverage credit. Claims are not independently verified.
 - Scoring instructions, examples, fenced code, generic Markdown tables, and common negation/target language are conservatively excluded. This intentionally favors precision over recall; legitimate claims in those formats may need an explicit prose statement or a future evidence adapter.
-- Evidence points to actual files and lines. Artifact checks report presence, not substantive adequacy. A version tag is not proof of a published release; a URL is not proof of live availability.
+- A document has to say something. A file that is empty, only headings, or an unedited `fundscore fix` scaffold does not pass its check (fewer than 15 written words), and a test file has to contain a test.
+- A repo has to contain something. With no source code outside tests, and fewer than five documents of real content, the report fails and the overall score is capped at 25, however complete the paperwork looks.
+- Evidence points to actual files and lines. Artifact checks report that content is present, not that it is good. A version tag is not proof of a published release; a URL is not proof of live availability.
 - Shallow or unavailable Git history is labeled unavailable and is not treated as a passing check. Solo founders do not need multiple Git contributors. Contributor identities are not a headcount.
 - Recommended gains use the normalized overall dimension weights and assume other checks remain fixed. Required checks affect report status; score thresholds are not proof of investment readiness.
 - v2 is intentionally not directly comparable with legacy v1 scores. The history command labels model versions and suppresses cross-version trajectory calculations.
@@ -334,7 +336,7 @@ fundscore mcp    # starts stdio MCP server
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `score_repo`   | Score a repo, return agent-optimized report (dimensions, round analysis, top fixes, missing checks). Auto-saves a snapshot to `.fundscore-history/` to build score trajectory passively. |
 | `get_fix_plan` | Get scaffold plan for missing docs (read-only). Returns which files to create, what checks they fix, and score deltas.                                                                   |
-| `apply_fixes`  | Create template files for missing docs. `dryRun=true` (default) previews without writing. `dryRun=false` writes files. `force=true` overwrites existing.                                 |
+| `apply_fixes`  | Create template files for missing docs. `dryRun=true` (default) previews without writing. `dryRun=false` writes files. `force=true` replaces empty ones.                                |
 
 ### How agents use it
 

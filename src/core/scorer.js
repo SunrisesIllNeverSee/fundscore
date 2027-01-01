@@ -8,6 +8,7 @@ const { runRubric } = require('./rubric');
 const { computeBusiness } = require('./business');
 const { computeQuality } = require('./quality');
 const { buildLensReport } = require('./lens-report');
+const { findProduct, SCORE_CAP_WITHOUT_PRODUCT } = require('./substance');
 
 /**
  * Default scoring weights (0-100 scale).
@@ -95,7 +96,7 @@ function score(repoRoot) {
 
   const totalWeight = artifactsWeight + businessWeight + qualityWeight;
   if (![artifactsWeight, businessWeight, qualityWeight].every(w => Number.isFinite(w) && w >= 0) || totalWeight <= 0) throw new Error('Invalid scoring weights');
-  const overallScore =
+  const uncappedScore =
     Math.round(
       ((artifactsScore * artifactsWeight +
         businessScore * businessWeight +
@@ -103,6 +104,12 @@ function score(repoRoot) {
         totalWeight) *
         100,
     ) / 100;
+
+  // A repo with nothing in it cannot pass on paperwork alone.
+  const product = findProduct(ctx);
+  const overallScore = product.present
+    ? uncappedScore
+    : Math.min(uncappedScore, SCORE_CAP_WITHOUT_PRODUCT);
 
   // Thresholds
   const thresholds = {
@@ -112,6 +119,7 @@ function score(repoRoot) {
   if (![thresholds.warn, thresholds.fail].every(t => Number.isFinite(t) && t >= 0 && t <= 100) || thresholds.fail > thresholds.warn) throw new Error('Invalid score thresholds: expected 0 <= fail <= warn <= 100');
 
   const status =
+    !product.present ? 'fail' :
     [...checks, ...businessChecks].some(c => c.required && c.weight > 0 && !c.pass && c.status !== 'not_applicable') ? 'fail' :
     overallScore >= thresholds.warn
       ? 'pass'
@@ -135,7 +143,15 @@ function score(repoRoot) {
       delta: Math.round(c.weight / denominator * dimensionWeight / totalWeight * 10000) / 100,
       reason: c.reason,
     }));
-  }).sort((a, b) => b.delta - a.delta);
+  });
+  if (!product.present) {
+    fixDeltas.push({
+      id: 'product-present', label: 'Repo contains a product (source code or a body of content)',
+      delta: Math.round((uncappedScore - overallScore) * 100) / 100,
+      reason: product.reason,
+    });
+  }
+  fixDeltas.sort((a, b) => b.delta - a.delta);
 
   return {
     repoRoot: resolved,
@@ -155,6 +171,7 @@ function score(repoRoot) {
         quality: qualityWeight / totalWeight,
       },
     },
+    product,
     status,
     thresholds,
     coverage: { checks },

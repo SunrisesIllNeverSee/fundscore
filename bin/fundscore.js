@@ -6,6 +6,7 @@ const fs = require('fs');
 const { score } = require('../src/core/index');
 const { toMarkdown, toSummary } = require('../src/core/format');
 const { getFixPlan } = require('../src/core/templates');
+const { bodyWords } = require('../src/core/substance');
 
 const args = process.argv.slice(2);
 const flags = new Set();
@@ -79,6 +80,15 @@ if (commands.has('fix')) {
         );
         continue;
       }
+      if (
+        fs.existsSync(fullPath) &&
+        bodyWords(fs.readFileSync(fullPath, 'utf8')).length > 0
+      ) {
+        process.stdout.write(
+          `  ⚠️  Skipped ${item.file} (it has text in it; add to it instead)\n`,
+        );
+        continue;
+      }
       const content = item.template(repoRoot);
       fs.writeFileSync(fullPath, content);
       process.stdout.write(
@@ -101,7 +111,7 @@ if (commands.has('fix')) {
       '\n  Run `fundscore fix --apply` to create these files.\n',
     );
     process.stdout.write(
-      '  Run `fundscore fix --apply --force` to overwrite existing files.\n',
+      '  Run `fundscore fix --apply --force` to replace existing files that are empty.\n',
     );
   }
   process.exit(0);
