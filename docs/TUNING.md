@@ -87,7 +87,9 @@ For the rest the proof is outside. Without `--verify` they stop at two thirds:
 | `traction-evidence` | 1,000 downloads in a month, or 100 GitHub stars |
 
 A page that turns out to be gone leaves only the claim: a third. A page that
-cannot be reached, or cannot be read, changes nothing. The two thresholds for
+cannot be reached, or cannot be read, changes nothing. Neither does a network
+that is slow or missing: a domain counts as gone only when two well-known names
+can be found in the same run. The two thresholds for
 `traction-evidence` are our pick, not a measurement, and both can be inflated.
 
 **No accuracy is claimed for `--verify`.** A page that opens today says nothing
@@ -98,7 +100,8 @@ about the day a company raised, so old repositories cannot test it.
 It is off unless asked for. It contacts public web addresses on the normal
 ports only, and checks the address actually used, on every redirect, so a repo
 cannot point it at your own network. It sends no cookie, token or file, makes at
-most 40 requests, and stops each one after 8 seconds or 1 MB. What a page says
+most 40 requests, reads at most 1 MB of each, and gives a slow one a second try.
+It stops asking after 90 seconds. What a page says
 is measured and never repeated in a report.
 
 ## What investors and programs say they look at

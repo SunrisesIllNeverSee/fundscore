@@ -73,13 +73,13 @@ describe('which addresses may be contacted', () => {
       asked.push(url.href);
       return { status: 302, location: 'http://169.254.169.254/latest/meta-data/', body: '' };
     };
-    await expect(fetchPublic('https://acme.dev/', '*/*', request)).rejects.toThrow(/not a public address/);
+    await expect(fetchPublic('https://acme.dev/', '*/*', { request })).rejects.toThrow(/not a public address/);
     expect(asked).toEqual(['https://acme.dev/']);
   });
 
   test('endless redirects stop', async () => {
     let n = 0;
-    await expect(fetchPublic('https://acme.dev/', '*/*', async () => ({ status: 301, location: '/' + n++, body: '' }))).rejects.toThrow(/too many redirects/);
+    await expect(fetchPublic('https://acme.dev/', '*/*', { request: async () => ({ status: 301, location: '/' + n++, body: '' }) })).rejects.toThrow(/too many redirects/);
     expect(n).toBeLessThan(10);
   });
 });
@@ -103,7 +103,8 @@ describe('scoreVerified', () => {
   test('links to nothing drop to a bare claim', async () => {
     const dir = repo();
     const { score } = require('../src/core/index');
-    const r = await scoreVerified(dir, { fetcher: web({}), resolveMx: async () => [] });
+    const r = await scoreVerified(dir, { fetcher: web({}), resolveMx: async (name) => (name === 'acme.dev' ? [] : mx()) });
+    expect(byId(r)['contact-route']).toMatchObject({ level: 'said', checked: { ok: false } });
     expect(byId(r)['deployed-url']).toMatchObject({ level: 'said', checked: { ok: false } });
     expect(r.scores.overallScore).toBeLessThan(score(dir).scores.overallScore);
   });
@@ -115,6 +116,50 @@ describe('scoreVerified', () => {
     const r = await scoreVerified(dir, { fetcher: fail, resolveMx: fail });
     expect(r.scores.overallScore).toBe(score(dir).scores.overallScore);
     expect(r.verification.unconfirmed).toContain('deployed-url');
+  });
+
+  const missing = async () => { throw Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' }); };
+
+  test('with no name lookup at all, nothing counts against the repo', async () => {
+    const dir = repo();
+    const { score } = require('../src/core/index');
+    const r = await scoreVerified(dir, { fetcher: missing, resolveMx: missing, lookup: missing });
+    expect(r.verification.failed).toEqual([]);
+    expect(r.verification.unconfirmed).toEqual(expect.arrayContaining(['deployed-url', 'contact-route']));
+    expect(r.scores.overallScore).toBe(score(dir).scores.overallScore);
+  });
+
+  test('a network that only knows some names cannot prove that a domain is gone', async () => {
+    const some = async (name) => (name === 'example.com' ? { address: '93.184.216.34' } : missing());
+    const r = await scoreVerified(repo(), { fetcher: missing, resolveMx: async (name) => (name === 'gmail.com' ? mx() : missing()), lookup: some });
+    expect(r.verification.failed).toEqual([]);
+  });
+
+  test('when name lookup works, a domain that is not there does count', async () => {
+    const r = await scoreVerified(repo(), { fetcher: missing, resolveMx: async (name) => (name === 'acme.dev' ? missing() : mx()), lookup: async () => ({ address: '8.8.8.8' }) });
+    expect(byId(r)['deployed-url']).toMatchObject({ level: 'said', checked: { ok: false, detail: 'The domain does not exist.' } });
+    expect(byId(r)['contact-route']).toMatchObject({ level: 'said', checked: { ok: false } });
+  });
+
+  test('a public name that leads to a private address from here is not opened, and not blamed', async () => {
+    jest.spyOn(dns, 'lookup').mockImplementation((host, options, done) => done(null, [{ address: '10.0.0.7', family: 4 }]));
+    const r = await scoreVerified(repo(), { resolveMx: mx });
+    expect(r.verification.failed).toEqual([]);
+    expect(r.verification.unconfirmed).toContain('deployed-url');
+  });
+
+  test('a slow answer gets one longer try, and a missing page does not', async () => {
+    const tries = {};
+    const fetcher = async (url, accept, { timeout }) => {
+      (tries[url] = tries[url] || []).push(timeout);
+      if (url === 'https://acme.dev' && tries[url].length === 1) throw Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' });
+      return web({ ...GOOD, 'https://docs.acme.dev': undefined })(url);
+    };
+    const r = await scoreVerified(repo(), { fetcher, resolveMx: mx });
+    expect(byId(r)['deployed-url'].level).toBe('proven');
+    expect(tries['https://acme.dev']).toHaveLength(2);
+    expect(tries['https://acme.dev'][1]).toBeGreaterThan(tries['https://acme.dev'][0]);
+    expect(tries['https://acme.dev/pricing']).toHaveLength(1);
   });
 
   test('a page that never names the project, a parked domain and a soft 404 are not proof', async () => {

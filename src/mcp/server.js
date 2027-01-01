@@ -276,6 +276,7 @@ async function handleGetFixPlan(args) {
     repoPath: repoRoot,
     currentScore: report.scores.overallScore,
     verification: report.verification,
+    notices: report.notices,
     // What proof each check still lacks, biggest gain first.
     improvements: report.fixDeltas.map(describeImprovement),
     files: fixPlan.map((item) => ({

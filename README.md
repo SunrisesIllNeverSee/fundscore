@@ -261,7 +261,8 @@ One person with several names or addresses counts once. Bots and coding agents d
 - A document has to say something. A file that is empty, only headings, or an unedited `fundscore fix` scaffold does not pass its check (fewer than 15 written words), and a test file has to contain a test.
 - A repo has to contain something. With no source code outside tests, and fewer than five documents of real content, the report fails and the overall score is capped at 25, however complete the paperwork looks.
 - Evidence points to actual files and lines. Artifact checks report that content is present, not that it is good. A page that opens is not proof that the product behind it works.
-- Shallow or unavailable Git history is labeled unavailable and is not treated as a passing check. People are counted from Git history, which is not a headcount.
+- Shallow or unavailable Git history is labeled unavailable, is not treated as a passing check, and the report says how many points it hides.
+- A slow, filtered or missing network never costs points. A domain counts as gone only when other names can be looked up in the same run. People are counted from Git history, which is not a headcount.
 - Recommended gains use the normalized weights of the three parts and assume other checks remain fixed. Required checks affect report status; score thresholds are not proof of investment readiness.
 - Scores from model v4 are not comparable with v1, v2 or v3. The history command labels model versions and suppresses cross-version trajectory calculations.
 
@@ -439,6 +440,16 @@ The included workflow (`.github/workflows/fundscore.yml`) runs on every push and
 - **Pushes:** Looks outside the repo (`--verify`), writes the missing proof to the job summary, and uploads `fundscore-report.json` as a build artifact (30-day retention)
 
 Uses only `GITHUB_TOKEN` — no additional secrets required.
+
+To run it in your own repo, check out the full history. By default GitHub Actions
+fetches only the last commit, and then steady work and team cannot be counted.
+
+```yaml
+- uses: actions/checkout@v7
+  with:
+    fetch-depth: 0
+- run: npx -y fundscore --md >> "$GITHUB_STEP_SUMMARY"
+```
 
 ---
 

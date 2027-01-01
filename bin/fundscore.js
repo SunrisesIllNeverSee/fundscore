@@ -316,7 +316,7 @@ if (commands.has('mcp')) {
   if (commands.has('improve') && !flags.has('--json')) {
     process.stdout.write(toImprovements(report) + '\n');
   } else if (flags.has('--json')) {
-    process.stdout.write(JSON.stringify(commands.has('improve') ? { overallScore: report.scores.overallScore, verification: report.verification, improvements: report.fixDeltas } : report, null, 2) + '\n');
+    process.stdout.write(JSON.stringify(commands.has('improve') ? { overallScore: report.scores.overallScore, verification: report.verification, notices: report.notices, improvements: report.fixDeltas } : report, null, 2) + '\n');
   } else if (flags.has('--md')) {
     process.stdout.write(toMarkdown(report) + '\n');
   } else {

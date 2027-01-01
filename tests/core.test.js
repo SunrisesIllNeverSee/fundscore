@@ -699,7 +699,14 @@ describe('evidence integrity regressions', () => {
     git(['add','README.md']);
     git(['-c','user.name=Test','-c','user.email=test@example.com','commit','-m','second']);
     execFileSync('git',['clone','--depth','1','file://'+source,clone],{stdio:'ignore'});
-    expect(checks(score(clone))['recent-pace'].status).toBe('unavailable');
+    const shallow = score(clone);
+    expect(checks(shallow)['recent-pace'].status).toBe('unavailable');
+    for (const text of [toSummary(shallow), toImprovements(shallow), toMarkdown(shallow)]) {
+      expect(text).toMatch(/shallow clone/);
+      expect(text).toMatch(/fetch-depth: 0/);
+      expect(text).toMatch(/Up to 24 points/);
+    }
+    expect(toImprovements(score(source))).not.toMatch(/shallow/);
     expect(checks(score(source))['recent-pace'].reason).toMatch(/2 commits/);
   });
 });
