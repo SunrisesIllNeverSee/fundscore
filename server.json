@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/modelcontextprotocol/registry/main/docs/reference/server-json/generic-server-json.schema.json",
   "name": "io.github.SunrisesIllNeverSee/fundscore",
   "description": "Lighthouse for repos — deterministic investor-readiness scoring (0-100) via MCP. 3 tools: score_repo (score a repo), get_fix_plan (scaffold plan for missing docs), apply_fixes (create template files). All local, no auth.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "homepage": "https://github.com/SunrisesIllNeverSee/fundscore",
   "license": "MIT",
   "author": {
@@ -23,7 +23,7 @@
   "tools": [
     {
       "name": "score_repo",
-      "description": "Score a GitHub repository for investor readiness (0-100 scale). Returns three dimension scores, round-specific gap analysis, top fixes with score deltas, and missing checks.",
+      "description": "Score a GitHub repository for investor readiness (0-100 scale). Returns three part scores, round-specific gap analysis, top fixes with score deltas, and missing checks.",
       "title": "Score repository",
       "annotations": {
         "readOnlyHint": true,

@@ -10,32 +10,30 @@
 #   naics: "511210"
 
 # Override individual check weights (0 = disabled, higher = more important)
+# Defaults and the reason for each: docs/TUNING.md
 # weights:
-#   readme-exists: 8
-#   readme-oneliner: 7
-#   readme-cta: 5
-#   readme-demo: 4
-#   funding-or-roadmap: 9
-#   market-comps: 7
-#   risks-honest: 6
-#   license: 5
-#   tests-or-ci: 4
+#   steady-work: 6
+#   community-channel: 6
+#   documentation: 4
+#   deployed-url: 4
+#   tests: 3
 #   security: 3
-#   contact-team: 5
-#   audience-customer: 6
+# businessWeights:
+#   monetization-clarity: 2
+#   traction-evidence: 2
 
 # Mark specific checks as required (fail status if they don't pass)
 # required:
 #   readme-exists: true
-#   funding-or-roadmap: true
+#   tests: true
 
-# Normalized dimension weights (finite, nonnegative, positive sum)
+# Weights of the three parts (finite, nonnegative, positive sum)
 # scoring:
-#   artifactsWeight: 0.5
-#   businessWeight: 0.3
-#   qualityWeight: 0.2
+#   artifactsWeight: 0.4   # product and trust
+#   momentumWeight: 0.4    # team and momentum
+#   businessWeight: 0.2
 
 # Thresholds for status (pass / warn / fail)
 # thresholds:
-#   warn: 50
-#   fail: 30
+#   warn: 60
+#   fail: 40

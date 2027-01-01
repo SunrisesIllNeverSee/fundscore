@@ -2,46 +2,93 @@
 
 const fs = require('fs');
 const path = require('path');
-const { readFile, findFile, listFiles, loadOverrides } = require('./loader');
+const { readFile, findFile, findReadme, listFiles, loadOverrides } = require('./loader');
 const { inferLens } = require('./lens');
 const { runRubric } = require('./rubric');
 const { computeBusiness } = require('./business');
-const { computeQuality } = require('./quality');
+const { computeMomentum } = require('./momentum');
 const { buildLensReport } = require('./lens-report');
 const { findProduct, SCORE_CAP_WITHOUT_PRODUCT } = require('./substance');
 
 /**
- * Default scoring weights (0-100 scale).
- * Three dimensions: artifacts, business viability, quality.
+ * Default part weights. Team and momentum carries as much as everything in the
+ * files, because investors rank the team first and it separated companies that
+ * raised from projects that did not better than any document. docs/TUNING.md.
  */
-const DEFAULT_WEIGHTS = { artifacts: 0.5, business: 0.3, quality: 0.2 };
+const DEFAULT_WEIGHTS = { artifacts: 0.4, momentum: 0.4, business: 0.2 };
 
 /**
- * Default thresholds (0-100 scale).
+ * Default thresholds (0-100 scale): three in four companies scored 60 or more
+ * shortly before they raised, and one in ten projects with no raise did.
  */
-const DEFAULT_THRESHOLDS = { warn: 50, fail: 30 };
+const DEFAULT_THRESHOLDS = { warn: 60, fail: 40 };
+
+const HISTORY_CHECKS = new Set(['steady-work', 'recent-pace', 'active-team', 'growing-team']);
+
+// Ids that older .fundscore.yml files may name, and what covers them now.
+const RETIRED = {
+  'readme-cta': 'contact-route',
+  'contact-team': 'contact-route',
+  'funding-or-roadmap': 'roadmap',
+  'tests-or-ci': 'tests and ci',
+  changelog: 'releases',
+  'git-activity': 'steady-work and recent-pace',
+  'contributor-count': 'active-team and growing-team',
+  'market-comps': 'market-evidence',
+  'risks-honest': null,
+  'recession-resilience': null,
+  'pricing-power': null,
+  'tech-enabled-margins': null,
+  'contingency-depth': null,
+};
+
+/** Say so when a config asks for something this model no longer scores. */
+function configNotices(overrides, known) {
+  const notices = [];
+  for (const key of ['weights', 'required', 'businessWeights', 'businessRequired']) {
+    for (const id of Object.keys(overrides[key] || {})) {
+      if (known.has(id)) continue;
+      notices.push(
+        id in RETIRED
+          ? `.fundscore.yml: ${key}.${id} has no effect; ${RETIRED[id] ? 'replaced by ' + RETIRED[id] : 'that check was removed'}.`
+          : `.fundscore.yml: ${key}.${id} is not a check.`,
+      );
+    }
+  }
+  if (overrides.scoring?.qualityWeight !== undefined)
+    notices.push('.fundscore.yml: scoring.qualityWeight has no effect; the quality part was removed. Use momentumWeight.');
+  return notices;
+}
 
 /**
  * Build the check context used by all scoring modules.
  * @param {string} repoRoot
  * @param {string[]} files
+ * @param {Date} [asOf]
  * @returns {object}
  */
-function buildContext(repoRoot, files) {
+function buildContext(repoRoot, files, asOf) {
+  // README.rst, .github/README.md and friends stand in for README.md.
+  const readme = findReadme(repoRoot);
   return {
     repoRoot,
     files,
-    readFile: (f) => readFile(repoRoot, f),
-    findFile: (f) => findFile(repoRoot, f),
+    asOf,
+    readFile: (f) => (f === 'README.md' ? readme && readFile(repoRoot, readme) : readFile(repoRoot, f)),
+    findFile: (f) => (f === 'README.md' ? readme : findFile(repoRoot, f)),
   };
 }
 
 /**
  * Score a repository and return a structured report.
  * @param {string} repoRoot - absolute path to repo root
+ * @param {{asOf?: string|Date}} [options] - asOf counts activity back from a
+ *   past date, to score an old checkout as it stood then
  * @returns {object} report
  */
-function score(repoRoot) {
+function score(repoRoot, options = {}) {
+  const asOf = options.asOf ? new Date(options.asOf) : undefined;
+  if (asOf && Number.isNaN(asOf.getTime())) throw new Error(`Invalid asOf date: ${options.asOf}`);
   // BUG-1 fix: validate path exists
   const resolved = path.resolve(repoRoot);
   if (!fs.existsSync(resolved)) {
@@ -54,11 +101,11 @@ function score(repoRoot) {
 
   const files = listFiles(resolved);
   const overrides = loadOverrides(resolved);
-  const ctx = buildContext(resolved, files);
+  const ctx = buildContext(resolved, files, asOf);
 
   // Lens inference
   const textBlobs = [
-    readFile(resolved, 'README.md'),
+    ctx.readFile('README.md'),
     readFile(resolved, 'FUNDING.md'),
     readFile(resolved, 'ROADMAP.md'),
     readFile(resolved, 'docs/FUNDING.md'),
@@ -67,40 +114,25 @@ function score(repoRoot) {
   const lens = inferLens(textBlobs, overrides);
   ctx.lens = lens;
 
-  // Dimension 1: Artifacts (coverage)
   const { score: artifactsScore, checks } = runRubric(ctx, overrides);
-
-  // Dimension 2: Business viability (investor signal communication)
-  const { score: businessScore, checks: businessChecks } = computeBusiness(
-    ctx,
-    overrides,
-  );
-
-  // Dimension 3: Quality (heuristic text properties)
-  const { qualityScore, dimensions } = computeQuality(ctx);
+  const { score: momentumScore, checks: momentumChecks } = computeMomentum(ctx, overrides);
+  const { score: businessScore, checks: businessChecks } = computeBusiness(ctx, overrides);
+  const allChecks = [...checks, ...momentumChecks, ...businessChecks];
+  const notices = configNotices(overrides, new Set(allChecks.map((c) => c.id)));
 
   // Weights (configurable via overrides)
   const weightOverrides = (overrides && overrides.scoring) || {};
-  const artifactsWeight =
-    weightOverrides.artifactsWeight !== undefined
-      ? Number(weightOverrides.artifactsWeight)
-      : DEFAULT_WEIGHTS.artifacts;
-  const businessWeight =
-    weightOverrides.businessWeight !== undefined
-      ? Number(weightOverrides.businessWeight)
-      : DEFAULT_WEIGHTS.business;
-  const qualityWeight =
-    weightOverrides.qualityWeight !== undefined
-      ? Number(weightOverrides.qualityWeight)
-      : DEFAULT_WEIGHTS.quality;
+  const artifactsWeight = Number(weightOverrides.artifactsWeight ?? DEFAULT_WEIGHTS.artifacts);
+  const momentumWeight = Number(weightOverrides.momentumWeight ?? DEFAULT_WEIGHTS.momentum);
+  const businessWeight = Number(weightOverrides.businessWeight ?? DEFAULT_WEIGHTS.business);
 
-  const totalWeight = artifactsWeight + businessWeight + qualityWeight;
-  if (![artifactsWeight, businessWeight, qualityWeight].every(w => Number.isFinite(w) && w >= 0) || totalWeight <= 0) throw new Error('Invalid scoring weights');
+  const totalWeight = artifactsWeight + momentumWeight + businessWeight;
+  if (![artifactsWeight, momentumWeight, businessWeight].every(w => Number.isFinite(w) && w >= 0) || totalWeight <= 0) throw new Error('Invalid scoring weights');
   const uncappedScore =
     Math.round(
       ((artifactsScore * artifactsWeight +
-        businessScore * businessWeight +
-        qualityScore * qualityWeight) /
+        momentumScore * momentumWeight +
+        businessScore * businessWeight) /
         totalWeight) *
         100,
     ) / 100;
@@ -120,7 +152,7 @@ function score(repoRoot) {
 
   const status =
     !product.present ? 'fail' :
-    [...checks, ...businessChecks].some(c => c.required && c.weight > 0 && !c.pass && c.status !== 'not_applicable') ? 'fail' :
+    allChecks.some(c => c.required && c.weight > 0 && !c.pass && c.status !== 'not_applicable') ? 'fail' :
     overallScore >= thresholds.warn
       ? 'pass'
       : overallScore >= thresholds.fail
@@ -130,16 +162,19 @@ function score(repoRoot) {
   // Investor lens report (round-specific gap analysis)
   const lensReport = buildLensReport(lens.round, {
     artifacts: checks,
+    momentum: momentumChecks,
     business: businessChecks,
   });
 
   // Score deltas for missing items
-  const fixDeltas = [[checks, artifactsWeight], [businessChecks, businessWeight]].flatMap(([group, dimensionWeight]) => {
+  const fixDeltas = [[checks, artifactsWeight], [momentumChecks, momentumWeight], [businessChecks, businessWeight]].flatMap(([group, dimensionWeight]) => {
     const applicable = group.filter(c => c.status !== 'not_applicable' && c.weight > 0);
     const denominator = applicable.reduce((sum, c) => sum + c.weight, 0);
     if (!denominator || !dimensionWeight) return [];
     return applicable.filter(c => !c.pass && c.status !== 'unavailable').map(c => ({
       id: c.id, label: c.label,
+      // Nobody fixes these in an afternoon: they take people and weeks.
+      actionable: !HISTORY_CHECKS.has(c.id),
       delta: Math.round(c.weight / denominator * dimensionWeight / totalWeight * 10000) / 100,
       reason: c.reason,
     }));
@@ -147,6 +182,7 @@ function score(repoRoot) {
   if (!product.present) {
     fixDeltas.push({
       id: 'product-present', label: 'Repo contains a product (source code or a body of content)',
+      actionable: true,
       delta: Math.round((uncappedScore - overallScore) * 100) / 100,
       reason: product.reason,
     });
@@ -157,27 +193,29 @@ function score(repoRoot) {
     repoRoot: resolved,
     // BUG-2 fix: generatedAt is metadata, not part of deterministic score
     generatedAt: new Date().toISOString(),
-    scoringVersion: 2,
+    scoringVersion: 3,
+    ...(asOf ? { asOf: asOf.toISOString() } : {}),
     lens,
     lensReport,
     scores: {
       artifactsScore,
+      momentumScore,
       businessScore,
-      qualityScore,
       overallScore,
       weights: {
         artifacts: artifactsWeight / totalWeight,
+        momentum: momentumWeight / totalWeight,
         business: businessWeight / totalWeight,
-        quality: qualityWeight / totalWeight,
       },
     },
     product,
     status,
     thresholds,
     coverage: { checks },
+    momentum: { checks: momentumChecks },
     business: { checks: businessChecks },
-    quality: { dimensions },
     fixDeltas,
+    notices,
   };
 }
 

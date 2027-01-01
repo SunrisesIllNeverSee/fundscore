@@ -1,7 +1,7 @@
 {
   "mcpb_version": "0.1",
   "name": "fundscore",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Lighthouse for repos — deterministic investor-readiness scoring (0-100) via MCP. 3 tools: score_repo, get_fix_plan, apply_fixes.",
   "author": {
     "name": "SunrisesIllNeverSee",
@@ -18,7 +18,7 @@
   "tools": [
     {
       "name": "score_repo",
-      "description": "Score a GitHub repository for investor readiness (0-100 scale). Returns three dimension scores, round-specific gap analysis, top fixes with score deltas, and missing checks. Auto-saves a snapshot to .fundscore-history/.",
+      "description": "Score a GitHub repository for investor readiness (0-100 scale). Returns three part scores, round-specific gap analysis, top fixes with score deltas, and missing checks. Auto-saves a snapshot to .fundscore-history/.",
       "title": "Score repository"
     },
     {
@@ -28,7 +28,7 @@
     },
     {
       "name": "apply_fixes",
-      "description": "Create template files for missing investor-readiness docs. Generates scaffold templates (FUNDING.md, ROADMAP.md, RISKS.md, etc.). Use dryRun=true to preview without writing.",
+      "description": "Create template files for missing investor-readiness docs. Generates scaffold templates (ROADMAP.md, SECURITY.md, CONTRIBUTING.md, CHANGELOG.md). Use dryRun=true to preview without writing.",
       "title": "Apply fixes (scaffold docs)"
     }
   ],

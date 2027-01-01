@@ -1,160 +1,136 @@
 'use strict';
 
 /**
- * Investor Lens Report — round-specific gap analysis.
+ * Investor Lens Report: what companies had in the repo at each round.
  *
- * For each funding round, defines what investors expect to see in a repo.
- * Then compares against actual check results to produce a gap report:
- * "For a [round] round, you're at X/100. Here's what's present, what's missing."
- *
- * Based on general VC knowledge:
- * - Pre-seed: idea + team + problem
- * - Seed: + market + traction signals + monetization
- * - Series A: + metrics + governance + scale evidence
- * - Grant: + public benefit + open license + reproducibility
+ * Pre-seed, seed and Series A lists come from companies scored as they stood
+ * shortly before they raised: required means nine in ten or more had it,
+ * expected means about half or more did, or that investors at that round ask
+ * for it in writing. Series A rests on few companies. The grant list comes
+ * from what NLnet, the Sovereign Tech Fund and NSF publish, not from the test
+ * set. Sources and numbers: docs/TUNING.md.
  */
 
 const ROUND_CHECKLISTS = {
   'pre-seed': {
     label: 'Pre-Seed',
-    checkSize: '$250k - $500k',
+    checkSize: '$125k - $500k',
     description:
-      'Investors want to see a clear problem, a team that can build, and early signals of life.',
-    required: [
-      'readme-exists',
-      'readme-oneliner',
-      'contact-team',
-      'audience-customer',
-    ],
+      'Companies at this stage had a clear first sentence, a working product and someone building it every week. Paperwork was rare.',
+    required: ['readme-exists', 'readme-oneliner', 'license', 'steady-work', 'recent-pace'],
     expected: [
-      'readme-demo',
+      'active-team',
       'deployed-url',
-      'license',
-      'tests-or-ci',
-      'git-activity',
+      'readme-start',
+      'readme-demo',
+      'tests',
+      'ci',
+      'releases',
+      'documentation',
+      'community-channel',
     ],
-    bonus: ['funding-or-roadmap', 'monetization-clarity', 'market-evidence'],
+    bonus: ['growing-team', 'contributing', 'test-suite', 'audience-customer', 'contact-route', 'hosted-offer', 'roadmap'],
   },
   seed: {
     label: 'Seed',
-    checkSize: '$1M - $3M',
+    checkSize: '$1M - $5.6M',
     description:
-      "Investors want evidence the product works, the market is real, and there's a path to revenue.",
+      'Companies at this stage had a live product, docs, tests, regular releases and several people committing.',
     required: [
       'readme-exists',
       'readme-oneliner',
-      'audience-customer',
-      'funding-or-roadmap',
-      'market-evidence',
+      'license',
+      'deployed-url',
+      'documentation',
+      'tests',
+      'ci',
+      'releases',
+      'steady-work',
+      'recent-pace',
+      'active-team',
     ],
     expected: [
-      'deployed-url',
-      'readme-demo',
-      'license',
-      'tests-or-ci',
-      'git-activity',
-      'monetization-clarity',
-      'traction-evidence',
-    ],
-    bonus: [
-      'risks-honest',
-      'security',
+      'growing-team',
+      'community-channel',
       'contributing',
-      'architecture',
-      'recession-resilience',
-      'pricing-power',
+      'issue-forms',
+      'test-suite',
+      'readme-start',
+      'readme-demo',
+      'security',
+      'audience-customer',
     ],
+    bonus: ['monetization-clarity', 'hosted-offer', 'contact-route', 'traction-evidence', 'market-evidence', 'roadmap', 'architecture'],
   },
   'series-a': {
     label: 'Series A',
-    checkSize: '$5M - $15M',
+    checkSize: '$7M - $25M',
     description:
-      'Investors want real traction, governance, scale evidence, and a defensible moat.',
+      'Investors at this stage look for adoption, a growing team and code that survives an audit.',
     required: [
       'readme-exists',
       'readme-oneliner',
-      'audience-customer',
-      'funding-or-roadmap',
-      'market-evidence',
-      'monetization-clarity',
-      'traction-evidence',
+      'license',
       'deployed-url',
+      'documentation',
+      'tests',
+      'ci',
+      'releases',
+      'steady-work',
+      'recent-pace',
+      'active-team',
+      'growing-team',
+      'contributing',
+      'issue-forms',
     ],
     expected: [
-      'license',
-      'tests-or-ci',
-      'git-activity',
-      'contributor-count',
+      'community-channel',
+      'test-suite',
+      'readme-start',
+      'readme-demo',
       'security',
-      'architecture',
-      'changelog',
-      'contributing',
-      'risks-honest',
-      'recession-resilience',
-      'pricing-power',
-      'tech-enabled-margins',
+      'traction-evidence',
+      'monetization-clarity',
+      'hosted-offer',
+      'audience-customer',
     ],
-    bonus: ['contingency-depth', 'readme-cta', 'readme-demo'],
+    bonus: ['architecture', 'market-evidence', 'contact-route', 'roadmap'],
   },
   grant: {
     label: 'Grant',
     checkSize: 'varies',
     description:
-      'Grantors want public benefit, open access, reproducibility, and clear impact.',
-    required: [
-      'readme-exists',
-      'readme-oneliner',
-      'license',
-      'audience-customer',
-    ],
-    expected: [
-      'tests-or-ci',
-      'git-activity',
-      'contributing',
-      'changelog',
-      'architecture',
-    ],
-    bonus: [
-      'funding-or-roadmap',
-      'market-evidence',
-      'security',
-      'deployed-url',
-    ],
+      'Programs want an open license, a clear public benefit, and a credible plan to do the work and keep it going.',
+    required: ['readme-exists', 'readme-oneliner', 'open-license', 'audience-customer'],
+    expected: ['roadmap', 'steady-work', 'tests', 'ci', 'security', 'documentation', 'contributing', 'readme-start'],
+    bonus: ['traction-evidence', 'active-team', 'community-channel', 'releases', 'issue-forms', 'architecture'],
   },
   unknown: {
     label: 'General',
     checkSize: 'unknown',
-    description:
-      'No funding round inferred. Showing general investor-readiness checklist.',
-    required: [
-      'readme-exists',
-      'readme-oneliner',
-      'audience-customer',
-      'license',
-    ],
+    description: 'No funding round inferred. Showing what most companies had before they raised.',
+    required: ['readme-exists', 'readme-oneliner', 'license', 'steady-work'],
     expected: [
-      'funding-or-roadmap',
-      'market-evidence',
+      'recent-pace',
+      'active-team',
       'deployed-url',
-      'tests-or-ci',
-      'git-activity',
-      'contact-team',
-      'monetization-clarity',
-    ],
-    bonus: [
-      'risks-honest',
-      'security',
+      'documentation',
+      'readme-start',
+      'readme-demo',
+      'tests',
+      'ci',
+      'releases',
+      'community-channel',
       'contributing',
-      'architecture',
-      'traction-evidence',
     ],
+    bonus: ['growing-team', 'test-suite', 'issue-forms', 'security', 'roadmap', 'audience-customer', 'contact-route', 'hosted-offer', 'monetization-clarity'],
   },
 };
 
 /**
  * Build a round-specific gap analysis report.
  * @param {string} round - the inferred funding round
- * @param {object} checkResults - { artifacts: [...checks], business: [...checks] }
+ * @param {object} checkResults - { artifacts: [...checks], momentum: [...checks], business: [...checks] }
  * @returns {object} lens report
  */
 function buildLensReport(round, checkResults) {
@@ -163,6 +139,7 @@ function buildLensReport(round, checkResults) {
   // Build a map of check id → pass status
   const allChecks = [
     ...(checkResults.artifacts || []),
+    ...(checkResults.momentum || []),
     ...(checkResults.business || []),
   ];
   const checkMap = {};

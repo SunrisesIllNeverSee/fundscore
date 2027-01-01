@@ -1,6 +1,8 @@
 # fundscore — Lighthouse for repos
 
-**Deterministic investor-readiness scoring for GitHub repositories.** A no-LLM CLI tool and GitHub Action that scores your repo 0-100 across three dimensions — artifacts, business viability, and quality — and tells you exactly what to fix and by how much.
+**Deterministic investor-readiness scoring for GitHub repositories.** A no-LLM CLI tool and GitHub Action that scores your repo 0-100 on three parts (product and trust, team and momentum, business) and tells you exactly what to fix and by how much.
+
+**Tuned on real raises.** We scored 120 companies as their repos stood before they raised, and 204 similar projects with no raise found. On repos held back from the tuning, a company that raised scores above one that did not **89% of the time**. [Method, sources and limits](docs/TUNING.md).
 
 > ⚠️ **Asterisk:** The score is a snapshot of repo-readiness signals, not a business valuation. It reflects what your repo _communicates_, not what your business _is_. The value compounds over time — score history is a track record that can't be backdated.
 
@@ -19,25 +21,27 @@
 
 ```
 fundscore ✅ PASS
-  Overall  : 63.63/100
-  Artifacts: 67.4/100  (13/18 checks)
-  Business : 57.1/100  (4/7 checks)
-  Quality  : 64.0/100
-  Round    : Seed → 69.33/100  (check size: $1M - $3M)
+  Overall  : 70.45/100
+  Product  : 86.5/100  (13/15 checks)
+  Momentum : 73.0/100  (5/7 checks)
+  Business : 33.3/100  (2/6 checks)
+  Round    : Seed → 82.9/100  (typical round: $1M - $5.6M)
 
   Top fixes (by score impact):
-    +4.74 pts  Funding or roadmap document exists (FUNDING.md / ROADMAP.md)
-    +3.68 pts  Market / comparables document exists
-    +3.16 pts  Risks / honest assessment document exists
+    +6.5 pts  Somewhere for users to talk (chat or forum)
+    +4.3 pts  Issue or pull request templates
+    +3.3 pts  How it makes money is stated (prices, paid or enterprise version)
 ```
 
-Three dimensions, scored 0-100:
+Three parts, scored 0-100:
 
-| Dimension              | What it measures                                                                                                                                                                                                 | Weight |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| **Artifacts**          | Does your repo have the docs investors expect? (18 checks: README, FUNDING, ROADMAP, RISKS, LICENSE, tests, CI, security, changelog, contributing, architecture, git activity, contributors, deployed URL, etc.) | 50%    |
-| **Business Viability** | Does your repo communicate the signals investors look for? (7 checks: monetization clarity, recession resilience, pricing power, tech-enabled margins, contingency depth, market evidence, traction evidence)    | 30%    |
-| **Quality**            | Are your docs readable, specific, well-structured, and consistent? (5 heuristic dimensions, no LLM)                                                                                                              | 20%    |
+| Part | What it measures | Weight |
+| --- | --- | --- |
+| **Product and trust** | Can people use it, and does the code hold up? (15 checks: README, live site, docs, tests, CI, security, releases, license, roadmap) | 40% |
+| **Team and momentum** | Is it alive, and is anyone else in it? (7 checks: steady weeks, pace, people, a place to talk, ways to contribute) | 40% |
+| **Business** | Does the repo say who it is for, who uses it and how it makes money? (6 checks) | 20% |
+
+60 or more is a pass. Below 40 is a fail. Of the companies that raised, three in four pass.
 
 Plus a **Round-Specific Report**: infers the funding round only from an explicit fundraising statement (or configuration). Unknown is a valid result. It shows checklist coverage, not fundraising likelihood.
 
@@ -48,7 +52,7 @@ Plus a **Round-Specific Report**: infers the funding round only from an explicit
 - [What it does](#what-it-does)
 - [The SigRank ecosystem](#the-sigrank-ecosystem)
 - [Quick start](#quick-start)
-- [The three dimensions](#the-three-dimensions)
+- [The three parts](#the-three-parts)
 - [Round-Specific Reports](#round-specific-reports)
 - [`--fix` mode](#--fix-mode)
 - [Score history](#score-history-the-moat)
@@ -102,7 +106,7 @@ fundscore --json
 fundscore /path/to/repo
 
 # Fail CI if score below threshold
-fundscore --fail-below 50
+fundscore --fail-below 60
 ```
 
 > **Prerequisites:** Node.js ≥ 18
@@ -113,7 +117,8 @@ fundscore --fail-below 50
 fundscore                    # Score current repo (summary output)
 fundscore --md               # Full markdown report
 fundscore --json             # JSON output
-fundscore --fail-below 50    # Exit 1 if score < 50
+fundscore --fail-below 60    # Exit 1 if score < 60
+fundscore --as-of 2026-06-01 # Count activity back from that day
 
 fundscore fix                # Show scaffold plan for missing docs
 fundscore fix --apply        # Create missing doc templates
@@ -131,86 +136,87 @@ fundscore mcp                # Start MCP server (stdio) for AI agent integration
 
 ---
 
-## The three dimensions
+## The three parts
 
-### 1. Artifacts (18 checks)
+Each check has a weight. A part's score is the share of its weight that passes, × 100.
+Weights follow how much more often companies that raised had the thing than
+similar projects that did not. The numbers behind each one are in [docs/TUNING.md](docs/TUNING.md).
 
-Deterministic file-presence and content checks. Each has a weight; score = weighted pass rate × 100.
+### 1. Product and trust (15 checks)
 
-| Check                | Description                                                            | Weight |
-| -------------------- | ---------------------------------------------------------------------- | ------ |
-| `readme-exists`      | README.md is present                                                   | 8      |
-| `readme-oneliner`    | README has a problem statement / one-liner                             | 7      |
-| `readme-cta`         | README has a CTA or contact info                                       | 5      |
-| `readme-demo`        | README has a demo link or screenshot                                   | 4      |
-| `deployed-url`       | README mentions a live deployed product URL                            | 6      |
-| `funding-or-roadmap` | FUNDING.md or ROADMAP.md exists                                        | 9      |
-| `market-comps`       | COMPARABLES.md or market section in README                             | 7      |
-| `risks-honest`       | RISKS.md or limitations section                                        | 6      |
-| `license`            | LICENSE file or licensing text                                         | 5      |
-| `tests-or-ci`        | Tests or CI present (multi-language: JS, Python, Rust, Go, Ruby, Java) | 5      |
-| `security`           | SECURITY.md or dependency scanning config                              | 3      |
-| `contact-team`       | Team or contact info mentioned                                         | 5      |
-| `audience-customer`  | Target audience / customer identified                                  | 6      |
-| `changelog`          | CHANGELOG.md or release history                                        | 3      |
-| `contributing`       | CONTRIBUTING.md exists                                                 | 3      |
-| `architecture`       | ARCHITECTURE.md or docs/ structure                                     | 4      |
-| `git-activity`       | Commits in last 90 days (not a dead repo)                              | 5      |
-| `contributor-count`  | 2+ contributors (team signal)                                          | 4      |
+| Check | Passes when | Weight |
+| --- | --- | --- |
+| `deployed-url` | The README links to its own live site or app | 4 |
+| `documentation` | There are docs beyond the README, here or on a site | 4 |
+| `test-suite` | 10 or more test files | 4 |
+| `readme-start` | The README shows how to get started, with a command or a way in | 3 |
+| `tests` | At least one file with a test in it | 3 |
+| `security` | SECURITY.md, or dependency scanning is set up | 3 |
+| `readme-exists` | There is a README | 2 |
+| `readme-oneliner` | The first lines say what it is | 2 |
+| `readme-demo` | The README shows the product: a screenshot, video or demo | 2 |
+| `license` | A license is stated | 2 |
+| `ci` | Checks run automatically | 2 |
+| `releases` | 3 or more version tags, or a changelog | 2 |
+| `roadmap` | A roadmap says where it is going | 2 |
+| `open-license` | The license is an open-source one (grants require it) | 1 |
+| `architecture` | The technical design is written down | 1 |
 
-### 2. Business Viability (7 checks)
+### 2. Team and momentum (7 checks)
 
-Checks whether your repo _communicates_ the signals investors look for. Not "we evaluate your business" — "does your repo say the things investors need to hear?"
+| Check | Passes when | Weight |
+| --- | --- | --- |
+| `steady-work` | Commits in 8 or more of the last 13 weeks | 6 |
+| `growing-team` | 5 or more people committed in the last 13 weeks | 6 |
+| `community-channel` | The README links a chat, forum or discussions | 6 |
+| `recent-pace` | 50 or more commits in the last 13 weeks (more earns nothing) | 5 |
+| `active-team` | 2 or more people committed in the last 13 weeks | 5 |
+| `contributing` | A contributing guide says something | 5 |
+| `issue-forms` | Issue or pull request templates | 4 |
 
-| Check                  | Description                                                     | Weight |
-| ---------------------- | --------------------------------------------------------------- | ------ |
-| `monetization-clarity` | How the business makes money is stated (pricing, revenue model) | 8      |
-| `recession-resilience` | Recurring revenue, moat, fixed costs, diversification signals   | 6      |
-| `pricing-power`        | Switching costs, retention, CAC/LTV, upsell signals             | 6      |
-| `tech-enabled-margins` | Automation, API, scale, AI, self-serve signals                  | 5      |
-| `contingency-depth`    | Scenario planning, mitigation, runway, break-even               | 4      |
-| `market-evidence`      | TAM, competitors, positioning, growth rate                      | 6      |
-| `traction-evidence`    | Users, revenue, growth metrics, testimonials                    | 7      |
+Building alone? Set `lens.teamMode: solo` and the two people checks no longer apply.
+One person with several names or addresses counts once. Bots and coding agents do not count.
 
-### 3. Quality (5 heuristic dimensions)
+### 3. Business (6 checks)
 
-No LLM, no external API. Pure text analysis.
-
-| Dimension   | What it measures                     | Weight |
-| ----------- | ------------------------------------ | ------ |
-| Readability | Flesch Reading Ease approximation    | 3      |
-| Specificity | Concrete numbers, dates, metrics     | 3      |
-| Structure   | Headings, lists, code blocks         | 2      |
-| Length      | Not too sparse, not too padded       | 1      |
-| Consistency | No contradicting numbers across docs | 1      |
+| Check | Passes when | Weight |
+| --- | --- | --- |
+| `hosted-offer` | There is a version people can sign up for | 2 |
+| `monetization-clarity` | Prices, or a paid or enterprise version, are stated | 2 |
+| `contact-route` | The people behind it can be reached at their own address or a booking link | 2 |
+| `audience-customer` | It says who it is for | 2 |
+| `market-evidence` | It names what it replaces or competes with | 2 |
+| `traction-evidence` | It names who uses it, or gives usage in numbers | 2 |
 
 ---
 
-## Evidence integrity — scoring model v2
+## Evidence integrity — scoring model v3
 
 - Business checks distinguish **documented**, **mentioned**, and **missing**. Only qualifying explicit claims receive business-coverage credit. Claims are not independently verified.
 - Scoring instructions, examples, fenced code, generic Markdown tables, and common negation/target language are conservatively excluded. This intentionally favors precision over recall; legitimate claims in those formats may need an explicit prose statement or a future evidence adapter.
 - A document has to say something. A file that is empty, only headings, or an unedited `fundscore fix` scaffold does not pass its check (fewer than 15 written words), and a test file has to contain a test.
 - A repo has to contain something. With no source code outside tests, and fewer than five documents of real content, the report fails and the overall score is capped at 25, however complete the paperwork looks.
 - Evidence points to actual files and lines. Artifact checks report that content is present, not that it is good. A version tag is not proof of a published release; a URL is not proof of live availability.
-- Shallow or unavailable Git history is labeled unavailable and is not treated as a passing check. Solo founders do not need multiple Git contributors. Contributor identities are not a headcount.
-- Recommended gains use the normalized overall dimension weights and assume other checks remain fixed. Required checks affect report status; score thresholds are not proof of investment readiness.
-- v2 is intentionally not directly comparable with legacy v1 scores. The history command labels model versions and suppresses cross-version trajectory calculations.
+- Shallow or unavailable Git history is labeled unavailable and is not treated as a passing check. People are counted from Git history, which is not a headcount.
+- Recommended gains use the normalized weights of the three parts and assume other checks remain fixed. Required checks affect report status; score thresholds are not proof of investment readiness.
+- Scores from model v3 are not comparable with v1 or v2. The history command labels model versions and suppresses cross-version trajectory calculations.
+
+- A `.fundscore.yml` that names a check or weight that no longer exists gets a notice in the report.
 
 See [the evidence integrity audit](docs/EVIDENCE-INTEGRITY-AUDIT.md) for the audit scope, regression coverage and remaining work.
 
 ## Round-Specific Reports
 
-fundscore infers your funding round from an explicit fundraising statement or uses an override. It does not infer an investor check size from the total raise or a SAFE instrument. The following are illustrative ranges, not market-validated requirements:
+fundscore infers your funding round from an explicit fundraising statement or uses an override. It does not infer a round size from the repo.
 
-| Round        | Check Size  | What investors want                               |
-| ------------ | ----------- | ------------------------------------------------- |
-| **Pre-Seed** | $250k-$500k | Problem, team, early signals of life              |
-| **Seed**     | $1M-$3M     | Working product, real market, path to revenue     |
-| **Series A** | $5M-$15M    | Real traction, governance, scale, defensible moat |
-| **Grant**    | varies      | Public benefit, open access, reproducibility      |
+| Round | Typical size | What companies had, or programs ask for |
+| --- | --- | --- |
+| **Pre-Seed** | $125k-$500k | A clear first sentence, a working product, someone building it every week |
+| **Seed** | $1M-$5.6M | A live product, docs, tests, releases, several people committing |
+| **Series A** | $7M-$25M | Adoption, a growing team, code that survives an audit |
+| **Grant** | varies | An open license, public benefit, a credible plan |
 
-The model treats these as illustrative checklist profiles, not a validated prediction of fundraising outcomes. Each round has **required** (60% of round score), **expected** (30%), and **bonus** (10%) checks. The report shows what you have, what's missing, and your round-specific score.
+The lists for pre-seed, seed and Series A come from companies scored shortly before they raised. The grant list comes from what NLnet, the Sovereign Tech Fund and NSF publish. Each round has **required** (60% of round score), **expected** (30%) and **bonus** (10%) checks. They show what was common, not what will get you funded.
 
 ---
 
@@ -220,11 +226,9 @@ The model treats these as illustrative checklist profiles, not a validated predi
 $ fundscore fix
 fundscore fix — scaffold plan (dry run)
 
-  FUNDING.md (fixes: funding-or-roadmap)
-  ROADMAP.md (fixes: funding-or-roadmap)
-  RISKS.md (fixes: risks-honest)
+  ROADMAP.md (fixes: roadmap)
   SECURITY.md (fixes: security)
-  CHANGELOG.md (fixes: changelog)
+  CHANGELOG.md (fixes: releases)
   CONTRIBUTING.md (fixes: contributing)
 
   Run `fundscore fix --apply` to create these files.
@@ -242,16 +246,16 @@ $ fundscore history          # Show trajectory
 
 fundscore history
 
-  Date                     Score    Artifacts  Business  Quality   Round
+  Date                     Score    Product    Momentum  Business  Round
   ───────────────────────────────────────────────────────────────────────────
-  2026-07-07T11:26:21       51.7       52.6       40.5       66.0   pre-seed
-  2026-07-08T09:15:03       58.3       61.2       48.1       66.0   pre-seed
-  2026-07-15T14:22:10       67.9       72.4       55.7       72.0   seed
+  2026-07-07T11:26:21       41.9       52.6       40.5       23.0   pre-seed
+  2026-07-08T09:15:03       51.3       61.2       54.1       26.0   pre-seed
+  2026-07-15T14:22:10       60.1       72.4       62.2       31.0   seed
 
-  Trajectory: ↑ +16.2 pts over 3 snapshots
+  Trajectory: ↑ +18.2 pts over 3 snapshots
 ```
 
-Score history records changes in repository documentation under the same scoring model. Historical reports without a model version are v1; current reports are v2. Do not interpret changes across model versions as improved or deteriorating business performance.
+Score history records changes in repository documentation under the same scoring model. Historical reports without a model version are v1; current reports are v3. Do not interpret changes across model versions as improved or deteriorating business performance.
 
 ---
 
@@ -259,7 +263,7 @@ Score history records changes in repository documentation under the same scoring
 
 ```bash
 $ fundscore badge --embed
-[![fundscore](https://img.shields.io/badge/fundscore-82%2F100-dfb317)](https://github.com/SunrisesIllNeverSee/fundscore)
+[![fundscore](https://img.shields.io/badge/fundscore-82%2F100-4c1)](https://github.com/SunrisesIllNeverSee/fundscore)
 ```
 
 Embed in your README. The badge signals investor-readiness, same way a Lighthouse badge signals web quality.
@@ -276,31 +280,31 @@ lens:
   teamMode: solo
   naics: "511210"
 
-# Override artifact check weights
+# Override check weights (product and trust, team and momentum)
 weights:
-  funding-or-roadmap: 10
-  market-comps: 8
+  documentation: 6
+  community-channel: 8
 
 # Override business check weights
 businessWeights:
-  monetization-clarity: 10
-  traction-evidence: 8
+  monetization-clarity: 4
+  traction-evidence: 4
 
 # Mark checks as required
 required:
   readme-exists: true
-  funding-or-roadmap: true
+  tests: true
 
-# Dimension weights (must sum to a positive number)
+# Weights of the three parts (must sum to a positive number)
 scoring:
-  artifactsWeight: 0.5
-  businessWeight: 0.3
-  qualityWeight: 0.2
+  artifactsWeight: 0.4   # product and trust
+  momentumWeight: 0.4
+  businessWeight: 0.2
 
 # Score thresholds (0-100 scale)
 thresholds:
-  warn: 50
-  fail: 30
+  warn: 60   # below this is a warning
+  fail: 40   # below this is a fail
 ```
 
 ---
@@ -334,7 +338,7 @@ fundscore mcp    # starts stdio MCP server
 
 | Tool           | What it does                                                                                                                                                                             |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `score_repo`   | Score a repo, return agent-optimized report (dimensions, round analysis, top fixes, missing checks). Auto-saves a snapshot to `.fundscore-history/` to build score trajectory passively. |
+| `score_repo`   | Score a repo, return agent-optimized report (parts, round analysis, top fixes, missing checks). Auto-saves a snapshot to `.fundscore-history/` to build score trajectory passively. |
 | `get_fix_plan` | Get scaffold plan for missing docs (read-only). Returns which files to create, what checks they fix, and score deltas.                                                                   |
 | `apply_fixes`  | Create template files for missing docs. `dryRun=true` (default) previews without writing. `dryRun=false` writes files. `force=true` replaces empty ones.                                |
 
@@ -343,9 +347,9 @@ fundscore mcp    # starts stdio MCP server
 The agent can:
 
 1. **Check your score** after changes — "Your fundscore went from 52 to 61. Here's what's still missing."
-2. **Suggest fixes proactively** — "Your repo has no RISKS.md. Adding one would bring your score from 63 to 67. Want me to scaffold it?"
+2. **Suggest fixes proactively** — "Your repo has no contributing guide. Writing one is worth 5 points. Want me to scaffold it?"
 3. **Track trajectory** — every `score_repo` call auto-saves a snapshot, building the score history passively.
-4. **Give round-specific guidance** — "For a seed round, investors expect market evidence. Your README doesn't mention TAM or competitors."
+4. **Give round-specific guidance** — "Most companies linked a live product before their seed round. Your README doesn't."
 
 ### The deterministic advantage
 
@@ -387,8 +391,8 @@ Uses only `GITHUB_TOKEN` — no additional secrets required.
 Contributions welcome. fundscore is built in the open.
 
 - Report bugs via [GitHub Issues](https://github.com/SunrisesIllNeverSee/fundscore/issues)
-- PRs: fork → branch → `node tests/core.test.js` passes → open PR against `main`
-- Suggest new checks or dimension weights via Issues — include rationale and expected score impact
+- PRs: fork → branch → `npm test` passes → open PR against `main`
+- Suggest new checks or weights via Issues, with a source or a measurement behind them
 
 ---
 
