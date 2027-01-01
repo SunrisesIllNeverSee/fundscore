@@ -6,6 +6,7 @@ const fs = require('fs');
 const { score } = require('../src/core/index');
 const { toMarkdown, toSummary } = require('../src/core/format');
 const { getFixPlan } = require('../src/core/templates');
+const { bodyWords } = require('../src/core/substance');
 
 const args = process.argv.slice(2);
 const flags = new Set();
@@ -79,6 +80,15 @@ if (commands.has('fix')) {
         );
         continue;
       }
+      if (
+        fs.existsSync(fullPath) &&
+        bodyWords(fs.readFileSync(fullPath, 'utf8')).length > 0
+      ) {
+        process.stdout.write(
+          `  ⚠️  Skipped ${item.file} (it has text in it; add to it instead)\n`,
+        );
+        continue;
+      }
       const content = item.template(repoRoot);
       fs.writeFileSync(fullPath, content);
       process.stdout.write(
@@ -101,7 +111,7 @@ if (commands.has('fix')) {
       '\n  Run `fundscore fix --apply` to create these files.\n',
     );
     process.stdout.write(
-      '  Run `fundscore fix --apply --force` to overwrite existing files.\n',
+      '  Run `fundscore fix --apply --force` to replace existing files that are empty.\n',
     );
   }
   process.exit(0);
@@ -154,7 +164,7 @@ if (commands.has('history')) {
 
   process.stdout.write('fundscore history\n\n');
   process.stdout.write(
-    '  Date                     Score    Artifacts  Business  Quality   Round\n',
+    '  Date                     Score    Artifacts  Business  Quality   Round       Model\n',
   );
   process.stdout.write(
     '  ───────────────────────────────────────────────────────────────────────────\n',
@@ -173,7 +183,7 @@ if (commands.has('history')) {
       const qual = (data.scores?.qualityScore ?? 0).toFixed(1).padStart(8);
       const round = data.lens?.round || 'unknown';
       process.stdout.write(
-        `  ${date}   ${overall}   ${art}   ${biz}   ${qual}   ${round}\n`,
+        `  ${date}   ${overall}   ${art}   ${biz}   ${qual}   ${round}   v${data.scoringVersion || 1}\n`,
       );
     } catch {
       /* skip corrupt files */
@@ -189,6 +199,14 @@ if (commands.has('history')) {
       const last = JSON.parse(
         fs.readFileSync(path.join(historyDir, files[files.length - 1]), 'utf8'),
       );
+      const versions = new Set(files.map(file => {
+        try { return JSON.parse(fs.readFileSync(path.join(historyDir, file), 'utf8')).scoringVersion || 1; }
+        catch { return 'unknown'; }
+      }));
+      if (versions.size !== 1) {
+        process.stdout.write('\n  Trajectory not calculated across different scoring-model versions. Re-score comparable snapshots before comparing.\n');
+        process.exit(0);
+      }
       const delta =
         (last.scores?.overallScore ?? 0) - (first.scores?.overallScore ?? 0);
       const arrow = delta > 0 ? '↑' : delta < 0 ? '↓' : '→';

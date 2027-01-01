@@ -56,7 +56,7 @@ function listFiles(repoRoot, maxDepth = 4) {
       return;
     }
     for (const entry of entries) {
-      if (entry.name.startsWith('.') && entry.name !== '.fundscore.yml')
+      if (entry.name.startsWith('.') && !['.fundscore.yml', '.github'].includes(entry.name))
         continue;
       const rel = path.relative(repoRoot, path.join(dir, entry.name));
       if (entry.isDirectory()) {
@@ -81,7 +81,7 @@ function listFiles(repoRoot, maxDepth = 4) {
 
 /**
  * Load the optional .fundscore.yml override file.
- * Returns a plain object or {} if not present/parseable.
+ * Returns a plain object or {} if not present; rejects malformed configuration.
  * @param {string} repoRoot
  * @returns {object}
  */
@@ -90,9 +90,17 @@ function loadOverrides(repoRoot) {
   const raw = readFile(repoRoot, '.fundscore.yml');
   if (!raw) return {};
   try {
-    return yaml.load(raw) || {};
-  } catch {
-    return {};
+    const config = yaml.load(raw) ?? {};
+    if (typeof config !== 'object' || Array.isArray(config)) throw new Error('Expected a YAML mapping');
+    for (const key of ['lens', 'weights', 'businessWeights', 'required', 'businessRequired', 'scoring', 'thresholds']) {
+      if (config[key] !== undefined && (!config[key] || typeof config[key] !== 'object' || Array.isArray(config[key]))) throw new Error(key + ' must be a mapping');
+    }
+    for (const key of ['required', 'businessRequired']) {
+      if (Object.values(config[key] || {}).some(value => typeof value !== 'boolean')) throw new Error(key + ' must contain boolean values');
+    }
+    return config;
+  } catch (err) {
+    throw new Error('Invalid .fundscore.yml: ' + err.message, { cause: err });
   }
 }
 

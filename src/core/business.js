@@ -1,304 +1,76 @@
 'use strict';
 
-/**
- * Business viability — investor signal communication checks.
- *
- * Reframed from "we measure your business" to "does your repo communicate
- * the signals investors look for?" These checks verify that the repo's docs
- * mention key business viability concepts. The asterisk on the score:
- * "Snapshot of repo-readiness signals, not a business valuation."
- *
- * Score: 0-100 (weighted checklist, same pattern as rubric.js)
- */
+const { claimLines, isUnrealized } = require('./evidence');
 
+// A positive match documents a claim; it is not independently verified.
+// A mere mention is reported without earning business-coverage credit.
 const BUSINESS_CHECKS = [
   {
-    id: 'monetization-clarity',
-    label: 'How the business makes money is clearly stated',
-    weight: 8,
-    required: false,
-    check(ctx) {
-      const content =
-        (ctx.readFile('README.md') || '') + (ctx.readFile('FUNDING.md') || '');
-      const patterns = [
-        /\b(?:revenue|monetiz|pricing|subscription|freemium|saas|paying|paid|tier|plan)\b/i,
-        /\$\d+.*?(?:\/mo|\/year|per month|per year|\/user|per user)/i,
-        /\b(?:business model|how we make money|how.*?makes money|revenue model)\b/i,
-        /\b(?:marketplace|transaction fee|take rate|commission|stripe|payment|checkout)\b/i,
-      ];
-      const hits = patterns.filter((p) => p.test(content));
-      if (hits.length >= 1) {
-        return {
-          pass: true,
-          evidence: ['README.md'],
-          reason: 'Repo mentions monetization, pricing, or revenue model.',
-        };
-      }
-      return {
-        pass: false,
-        evidence: [],
-        reason:
-          'No mention of how the business makes money (pricing, revenue model, monetization).',
-      };
-    },
+    id: 'monetization-clarity', label: 'How the business makes money is clearly stated', weight: 8,
+    files: ['README.md','FUNDING.md','BUSINESS.md','PRICING.md'],
+    mention: /\b(?:revenue|monetiz\w*|pricing|subscription|freemium|saas|paying|paid|business model)\b/i,
+    claim: /\$\s*[1-9][\d,.]*(?:\s*\/\s*(?:mo(?:nth)?|yr|year|user|seat)|\s+per\s+(?:month|year|user|seat))|\b(?:we|our (?:company|business|product))\s+(?:charge|sell|earn|collect|generate|monetiz\w*)\b.{3,}|\b(?:revenue|business) model\s*:\s*(?:subscription|licens\w*|usage-based|transaction fees?|commission|advertising|services)\b/i,
   },
   {
-    id: 'recession-resilience',
-    label:
-      'Recession resilience signals (recurring revenue, moat, fixed costs)',
-    weight: 6,
-    required: false,
-    check(ctx) {
-      const content =
-        (ctx.readFile('README.md') || '') +
-        (ctx.readFile('FUNDING.md') || '') +
-        (ctx.readFile('RISKS.md') || '') +
-        (ctx.readFile('ROADMAP.md') || '');
-      const signals = [
-        /\brecurring\s+(?:revenue|payment|subscription)/i,
-        /\b(?:moat|defensible|defensibility|switching\s+cost|sticky|lock-?in)\b/i,
-        /\b(?:fixed\s+cost|low\s+overhead|high\s+margin|gross\s+margin|unit\s+economic)/i,
-        /\b(?:diversified|multiple\s+(?:revenue|income)\s+stream|not\s+dependent\s+on)\b/i,
-      ];
-      const hits = signals.filter((p) => p.test(content));
-      if (hits.length >= 1) {
-        return {
-          pass: true,
-          evidence: ['README.md'],
-          reason: `${hits.length} recession-resilience signal(s) found.`,
-        };
-      }
-      return {
-        pass: false,
-        evidence: [],
-        reason:
-          'No recession-resilience signals (recurring revenue, moat, fixed costs, diversification).',
-      };
-    },
+    id: 'recession-resilience', label: 'Recession resilience signals (recurring revenue, moat, fixed costs)', weight: 6,
+    files: ['README.md','FUNDING.md','RISKS.md','BUSINESS.md'],
+    mention: /\b(?:recurring revenue|moat|defensib\w*|fixed costs?|overhead|diversif\w*)\b/i,
+    claim: /\brecurring revenue (?:model|from|of|with)\b|\b[1-9]\d*(?:\.\d+)?%\s+(?:of (?:our )?revenue (?:is )?recurring|gross margin)\b|\b(?:our|we have)\s+(?:low fixed costs|diversified revenue streams)\b/i,
   },
   {
-    id: 'pricing-power',
-    label: 'Pricing power signals (switching costs, sticky product, CAC)',
-    weight: 6,
-    required: false,
-    check(ctx) {
-      const content =
-        (ctx.readFile('README.md') || '') +
-        (ctx.readFile('FUNDING.md') || '') +
-        (ctx.readFile('ROADMAP.md') || '');
-      const signals = [
-        /\b(?:switching\s+cost|sticky|churn|retention|loyalty)\b/i,
-        /\b(?:recurring|subscription|annual\s+contract|multi-?year)\b/i,
-        /\b(?:cac|customer\s+acquisition\s+cost|ltv|lifetime\s+value|payback)\b/i,
-        /\b(?:inelastic|price\s+increase|premium|upsell|cross-?sell)\b/i,
-        /\b(?:integration\s+cost|migrate|migration\s+cost|embedded)\b/i,
-      ];
-      const hits = signals.filter((p) => p.test(content));
-      if (hits.length >= 1) {
-        return {
-          pass: true,
-          evidence: ['README.md'],
-          reason: `${hits.length} pricing-power signal(s) found.`,
-        };
-      }
-      return {
-        pass: false,
-        evidence: [],
-        reason:
-          'No pricing-power signals (switching costs, retention, CAC/LTV, upsell).',
-      };
-    },
+    id: 'pricing-power', label: 'Pricing power signals (switching costs, sticky product, CAC)', weight: 6,
+    files: ['README.md','FUNDING.md','BUSINESS.md','METRICS.md'],
+    mention: /\b(?:switching costs?|retention|churn|cac|ltv|pricing power|upsell|annual contracts?)\b/i,
+    claim: /\b[1-9]\d*(?:\.\d+)?%\s+(?:customer\s+)?retention\b|\b(?:cac|ltv|payback)\s*[:=]?\s*\$\s*[1-9][\d,.]*|\b(?:our|we have)\s+(?:annual contracts?|multi-year contracts?)\b/i,
   },
   {
-    id: 'tech-enabled-margins',
-    label: 'Tech-enabled margin signals (automation, API, scale)',
-    weight: 5,
-    required: false,
-    check(ctx) {
-      const content =
-        (ctx.readFile('README.md') || '') +
-        (ctx.readFile('ROADMAP.md') || '') +
-        (ctx.readFile('FUNDING.md') || '');
-      const signals = [
-        /\b(?:automat|api|async|pipeline|workflow|orchestrat)/i,
-        /\b(?:scale|scalable|throughput|efficiency|productivity)/i,
-        /\b(?:margin|cost\s+reduction|operating\s+leverage|zero\s+marginal\s+cost)/i,
-        /\b(?:ai|ml|llm|model|inference|agent)/i,
-        /\b(?:self-?serve|self-?service|low\s+touch|high\s+touch)/i,
-      ];
-      const hits = signals.filter((p) => p.test(content));
-      if (hits.length >= 2) {
-        return {
-          pass: true,
-          evidence: ['README.md'],
-          reason: `${hits.length} tech-margin signal(s) found.`,
-        };
-      }
-      return {
-        pass: false,
-        evidence: [],
-        reason:
-          'Insufficient tech-margin signals (need 2+: automation, API, scale, AI, self-serve).',
-      };
-    },
+    id: 'tech-enabled-margins', label: 'Tech-enabled margin signals (automation, API, scale)', weight: 5,
+    files: ['README.md','FUNDING.md','BUSINESS.md','METRICS.md'],
+    mention: /\b(?:automat\w*|api|scale|efficiency|margin|ai|llm|self-serve)\b/i,
+    claim: /\b[1-9]\d*(?:\.\d+)?%\s+(?:gross margin|cost reduction|lower (?:operating )?costs?)\b|\b(?:we|our (?:product|system))\s+automat\w*\b.{3,100}\b(?:reduces?|saves?|cuts?)\b.{0,50}\b(?:costs?|hours?|time)\b/i,
   },
   {
-    id: 'contingency-depth',
-    label:
-      'Contingency / downside planning (scenario planning, risk mitigation)',
-    weight: 4,
-    required: false,
-    check(ctx) {
-      const risks = ctx.readFile('RISKS.md') || '';
-      const roadmap = ctx.readFile('ROADMAP.md') || '';
-      const readme = ctx.readFile('README.md') || '';
-      const signals = [
-        /scenario|downside|worst\s+case|fallback|plan\s+b|contingenc/i,
-        /mitigat|hedge|diversif|backup|failover|resilien/i,
-        /if.*?(?:fail|doesn't|does\s+not|shuts?|pivot)/i,
-        /runway|burn\s+rate|cash\s+flow|break-?even/i,
-      ];
-      const combined = risks + '\n' + roadmap + '\n' + readme;
-      const hits = signals.filter((p) => p.test(combined));
-      if (hits.length >= 1) {
-        return {
-          pass: true,
-          evidence: ['RISKS.md'],
-          reason: `${hits.length} contingency signal(s) found.`,
-        };
-      }
-      return {
-        pass: false,
-        evidence: [],
-        reason:
-          'No contingency/downside planning signals (scenario, mitigation, runway, break-even).',
-      };
-    },
+    id: 'contingency-depth', label: 'Contingency / downside planning (scenario planning, risk mitigation)', weight: 4,
+    files: ['RISKS.md','ROADMAP.md','FUNDING.md','README.md'],
+    mention: /\b(?:scenario|downside|fallback|contingenc\w*|mitigat\w*|runway|burn rate|cash flow|break-even)\b/i,
+    claim: /\brunway\s*[:=]?\s*[1-9]\d*(?:\.\d+)?\s+months?\b|\b(?:contingency|fallback|mitigation)\s*:\s*(?:pivot|switch|reduce|cut|migrate|restore|replace|pause|retain|use|maintain|cap|diversify)\b.{3,}|\bif\b.{3,80}\b(?:fails?|declines?|shuts down)\b.{0,30}\b(?:we|then)\s+(?:will\s+)?(?:switch|reduce|cut|restore|pivot|migrate|pause)\b/i,
+    allowPlan: true,
   },
   {
-    id: 'market-evidence',
-    label: 'Market evidence (market size, competitors, positioning)',
-    weight: 6,
-    required: false,
-    check(ctx) {
-      const content =
-        (ctx.readFile('README.md') || '') +
-        (ctx.readFile('FUNDING.md') || '') +
-        (ctx.readFile('COMPARABLES.md') || '');
-      const signals = [
-        /\b(?:tam|sam|som|market\s+size|total\s+addressable)\b/i,
-        /\b(?:competitor|comparable|comp|alternative|incumbent)\b/i,
-        /\b(?:positioning|differentiat|unique\s+value|value\s+prop|moat)\b/i,
-        /\$\d+[bBmM].*?(?:market|tam|sam)/i,
-        /\b(?:growing|growth\s+rate|cagr|expanding)\b/i,
-      ];
-      const hits = signals.filter((p) => p.test(content));
-      if (hits.length >= 1) {
-        return {
-          pass: true,
-          evidence: ['README.md'],
-          reason: `${hits.length} market-evidence signal(s) found.`,
-        };
-      }
-      return {
-        pass: false,
-        evidence: [],
-        reason:
-          'No market-evidence signals (TAM, competitors, positioning, growth rate).',
-      };
-    },
+    id: 'market-evidence', label: 'Market evidence (market size, competitors, positioning)', weight: 6,
+    files: ['README.md','FUNDING.md','COMPARABLES.md','MARKET.md','RESEARCH.md'],
+    mention: /\b(?:tam|sam|som|market size|competitors?|comparables?|positioning|cagr|market evidence)\b/i,
+    claim: /\b(?:tam|sam|som|market size)\s*[:=]?\s*\$\s*[1-9][\d,.]*\s*(?:[kmb]\b|million|billion|trillion)|\bcompetitors?\s*:\s*[A-Z][\w.-]+(?:\s*,\s*[A-Z][\w.-]+)+/i,
   },
   {
-    id: 'traction-evidence',
-    label: 'Traction evidence (users, revenue, growth metrics)',
-    weight: 7,
-    required: false,
-    check(ctx) {
-      const content =
-        (ctx.readFile('README.md') || '') +
-        (ctx.readFile('FUNDING.md') || '') +
-        (ctx.readFile('ROADMAP.md') || '');
-      const signals = [
-        /\b\d+\s*(?:users?|customers?|signups?|accounts?|subscribers?)\b/i,
-        /\$\d+[kKmM]?\s*(?:arr|mrr|revenue|monthly|annual)/i,
-        /\b\d+%\s*(?:growth|retention|churn|conversion)/i,
-        /\b(?:traction|momentum|growing\s+fast|hockey\s+stick)\b/i,
-        /\b(?:launched|live|deployed|in\s+production|serving)\b/i,
-        /\b(?:nps|csat|satisfaction|testimoni)/i,
-      ];
-      const hits = signals.filter((p) => p.test(content));
-      if (hits.length >= 1) {
-        return {
-          pass: true,
-          evidence: ['README.md'],
-          reason: `${hits.length} traction signal(s) found.`,
-        };
-      }
-      return {
-        pass: false,
-        evidence: [],
-        reason:
-          'No traction signals (users, revenue, growth metrics, testimonials).',
-      };
-    },
+    id: 'traction-evidence', label: 'Traction evidence (users, revenue, growth metrics)', weight: 7,
+    files: ['README.md','FUNDING.md','METRICS.md','TRACTION.md'],
+    mention: /\b(?:traction|users?|customers?|signups?|subscribers?|arr|mrr|revenue|growth|launched|deployed|testimonials?)\b/i,
+    claim: /(?:^|[^\d.,-])[1-9][\d,]*\s+(?:active\s+|paying\s+|registered\s+)?(?:users?|customers?|signups?|subscribers?)\b|\$\s*[1-9][\d,.]*\s*[kmb]?\s*(?:arr|mrr|revenue)\b|\b[1-9]\d*(?:\.\d+)?%\s+(?:month-over-month\s+|year-over-year\s+)?growth\b/i,
   },
 ];
 
-/**
- * Build the effective check list, applying overrides from .fundscore.yml.
- */
-function buildBusinessChecks(overrides) {
-  const weightOverrides = (overrides && overrides.businessWeights) || {};
-  const requiredOverrides = (overrides && overrides.businessRequired) || {};
-
-  return BUSINESS_CHECKS.map((check) => ({
-    ...check,
-    weight:
-      weightOverrides[check.id] !== undefined
-        ? Number(weightOverrides[check.id])
-        : check.weight,
-    required:
-      requiredOverrides[check.id] !== undefined
-        ? Boolean(requiredOverrides[check.id])
-        : check.required,
-  }));
-}
-
-/**
- * Run all business checks and return per-check results plus a normalised score (0-100).
- */
 function computeBusiness(ctx, overrides = {}) {
-  const checks = buildBusinessChecks(overrides);
-  const results = checks.map((check) => {
-    let result;
-    try {
-      result = check.check(ctx);
-    } catch (err) {
-      result = {
-        pass: false,
-        evidence: [],
-        reason: `Check error: ${err.message}`,
-      };
-    }
+  const checks = BUSINESS_CHECKS.map(rule => {
+    const weight = Number(overrides.businessWeights?.[rule.id] ?? rule.weight);
+    if (!Number.isFinite(weight) || weight < 0) throw new Error('Invalid business weight: ' + rule.id);
+    const required = Boolean(overrides.businessRequired?.[rule.id] ?? false);
+    const rows = claimLines(ctx, rule.files);
+    const documented = rows.filter(row => rule.claim.test(row.text) && (rule.allowPlan || !isUnrealized(row.text)));
+    const mentioned = rows.filter(row => rule.mention.test(row.text));
+    const matches = documented.length ? documented : mentioned;
+    const pass = documented.length > 0;
+    const status = pass ? 'documented' : mentioned.length ? 'mentioned' : 'missing';
     return {
-      id: check.id,
-      label: check.label,
-      weight: check.weight,
-      required: check.required,
-      pass: result.pass,
-      evidence: result.evidence || [],
-      reason: result.reason || '',
+      id: rule.id, label: rule.label, weight, required, pass, status,
+      evidence: [...new Set(matches.map(row => row.file))],
+      evidenceDetails: matches.slice(0, 5).map(({file, line, text}) => ({file, line, excerpt: text.slice(0, 240)})),
+      reason: pass ? 'Explicit claim detected; not independently verified.' : mentioned.length ? 'Terms mentioned without a qualifying explicit claim.' : 'No qualifying business claim detected.',
     };
   });
-
-  const totalWeight = results.reduce((s, r) => s + r.weight, 0);
-  const earnedWeight = results.reduce((s, r) => s + (r.pass ? r.weight : 0), 0);
-  const score =
-    totalWeight > 0
-      ? Math.round((earnedWeight / totalWeight) * 100 * 100) / 100
-      : 0;
-
-  return { score, checks: results };
+  const total = checks.reduce((s,c) => s + c.weight, 0);
+  const earned = checks.reduce((s,c) => s + (c.pass ? c.weight : 0), 0);
+  return { score: total > 0 ? Math.round(earned / total * 10000) / 100 : 0, checks };
 }
 
 module.exports = { computeBusiness, BUSINESS_CHECKS };

@@ -167,16 +167,12 @@ function buildLensReport(round, checkResults) {
   ];
   const checkMap = {};
   for (const c of allChecks) {
-    checkMap[c.id] = c.pass;
+    checkMap[c.id] = c;
   }
 
   // Evaluate each category
   const evaluateCategory = (ids) =>
-    ids.map((id) => ({
-      id,
-      pass: checkMap[id] !== undefined ? checkMap[id] : false,
-      present: checkMap[id] === true,
-    }));
+    ids.filter(id => checkMap[id]?.status !== 'not_applicable' && checkMap[id]?.weight !== 0).map(id => ({ id, pass: checkMap[id]?.pass === true, present: checkMap[id]?.pass === true, status: checkMap[id]?.status || 'missing' }));
 
   const requiredResults = evaluateCategory(checklist.required);
   const expectedResults = evaluateCategory(checklist.expected);
@@ -188,16 +184,16 @@ function buildLensReport(round, checkResults) {
 
   // Round-specific score: required = 60%, expected = 30%, bonus = 10%
   const requiredScore =
-    checklist.required.length > 0
-      ? (requiredPassed / checklist.required.length) * 60
+    requiredResults.length > 0
+      ? (requiredPassed / requiredResults.length) * 60
       : 0;
   const expectedScore =
-    checklist.expected.length > 0
-      ? (expectedPassed / checklist.expected.length) * 30
+    expectedResults.length > 0
+      ? (expectedPassed / expectedResults.length) * 30
       : 0;
   const bonusScore =
-    checklist.bonus.length > 0
-      ? (bonusPassed / checklist.bonus.length) * 10
+    bonusResults.length > 0
+      ? (bonusPassed / bonusResults.length) * 10
       : 0;
 
   const roundScore =
@@ -220,20 +216,21 @@ function buildLensReport(round, checkResults) {
     round: checklist.label,
     roundKey: round,
     checkSize: checklist.checkSize,
+    requiredComplete: requiredPassed === requiredResults.length,
     description: checklist.description,
     roundScore,
     required: {
-      total: checklist.required.length,
+      total: requiredResults.length,
       passed: requiredPassed,
       items: requiredResults,
     },
     expected: {
-      total: checklist.expected.length,
+      total: expectedResults.length,
       passed: expectedPassed,
       items: expectedResults,
     },
     bonus: {
-      total: checklist.bonus.length,
+      total: bonusResults.length,
       passed: bonusPassed,
       items: bonusResults,
     },

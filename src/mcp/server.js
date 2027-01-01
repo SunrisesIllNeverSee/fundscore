@@ -29,6 +29,7 @@ const {
 
 const { score } = require('../core/index');
 const { getFixPlan } = require('../core/templates');
+const { bodyWords } = require('../core/substance');
 
 // --- Tool definitions ---
 
@@ -78,7 +79,7 @@ const TOOLS = [
       'Create template files for missing investor-readiness docs.',
       'Generates scaffold templates (FUNDING.md, ROADMAP.md, RISKS.md, SECURITY.md, etc.)',
       'that the founder can fill in. Use dryRun=true to preview without writing.',
-      'Does not overwrite existing files unless force=true.',
+      'Never overwrites a file that has text in it; force=true replaces empty ones.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -149,12 +150,15 @@ function buildAgentReport(report) {
   } = report;
 
   const missingChecks = [...coverage.checks, ...business.checks]
-    .filter((c) => !c.pass)
+    .filter((c) => !c.pass && c.status !== 'not_applicable' && c.weight > 0)
     .map((c) => ({
       id: c.id,
       label: c.label,
       dimension: coverage.checks.includes(c) ? 'artifacts' : 'business',
       reason: c.reason,
+      status: c.status,
+      evidence: c.evidence,
+      evidenceDetails: c.evidenceDetails,
     }));
 
   const roundMissing = lensReport
@@ -172,8 +176,10 @@ function buildAgentReport(report) {
     : null;
 
   return {
+    scoringVersion: report.scoringVersion,
     overallScore: scores.overallScore,
     status,
+    product: report.product,
     scale: '0-100',
     thresholds,
     asterisk:
@@ -197,7 +203,9 @@ function buildAgentReport(report) {
       ? {
           inferred: lens.round,
           label: lensReport.round,
-          checkSize: lensReport.checkSize,
+          checkSize: lens.checkSize,
+          illustrativeRoundRange: lensReport.checkSize,
+          requiredComplete: lensReport.requiredComplete,
           roundScore: lensReport.roundScore,
           description: lensReport.description,
           missingRequired: roundMissing.required,
@@ -210,12 +218,14 @@ function buildAgentReport(report) {
       checkSize: lens.checkSize,
       teamMode: lens.teamMode,
       naics: lens.naics,
+      confidence: lens.confidence,
     },
     topFixes: (fixDeltas || []).slice(0, 10).map((f) => ({
       label: f.label,
       delta: f.delta,
       reason: f.reason,
     })),
+    evidenceChecks: business.checks.map(c => ({id: c.id, status: c.status, evidenceDetails: c.evidenceDetails})),
     missingChecks,
     snapshotSaved: false, // updated by caller
   };
@@ -311,7 +321,19 @@ function handleApplyFixes(args) {
       results.push({
         file: item.file,
         status: 'skipped',
-        reason: 'already exists (use force=true to overwrite)',
+        reason: 'already exists (use force=true to replace it if empty)',
+      });
+      skipped++;
+      continue;
+    }
+    if (
+      fs.existsSync(fullPath) &&
+      bodyWords(fs.readFileSync(fullPath, 'utf8')).length > 0
+    ) {
+      results.push({
+        file: item.file,
+        status: 'skipped',
+        reason: 'has text in it; add to it instead (force only replaces empty files)',
       });
       skipped++;
       continue;

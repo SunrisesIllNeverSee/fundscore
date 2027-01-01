@@ -22,6 +22,24 @@ const { getFixPlan } = require('../src/core/templates');
 // Helpers
 // ---------------------------------------------------------------------------
 
+// Short but real documents: enough written text to count as evidence.
+const DOCS = {
+  funding:
+    '# Funding\nWe are raising a $1.5M seed round to hire two engineers and run twelve months of paid customer pilots.',
+  roadmap:
+    '# Roadmap\nNow: launch the hosted beta to ten design partners. Next: reach 1000 users and ship billing integrations.',
+  risks:
+    '# Risks\nLarger competitors could bundle this for free. Mitigation: focus on accountants, who need audit trails those tools lack.',
+  comps:
+    '# Comps\nCompetitor X raised $5M and serves enterprises. Competitor Y is cheaper but has no approval flow for small teams.',
+  contributing:
+    '# Contributing\nFork the repo, create a branch, run the test suite, and open a pull request describing what changed and why.',
+  changelog:
+    '# Changelog\n## [0.1.0]\n- Initial release with invoice import, scheduled reminders, a command line interface, and CSV export for accountants.',
+  architecture:
+    '# Architecture\nA Node.js CLI parses invoices into a local SQLite store; a worker sends reminders and retries failed deliveries.',
+};
+
 function makeTempRepo(files = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fundscore-test-'));
   for (const [rel, content] of Object.entries(files)) {
@@ -43,12 +61,12 @@ describe('inferLens', () => {
   test('detects pre-seed from text', () => {
     const lens = inferLens(['We are raising a pre-seed round of $250k']);
     expect(lens.round).toBe('pre-seed');
-    expect(lens.checkSize).toBe('$250k');
+    expect(lens.checkSize).toBe('unknown'); // round amount is not a check size
   });
 
-  test('detects seed from SAFE mention', () => {
+  test('does not infer a round from a SAFE instrument', () => {
     const lens = inferLens(['Offering a SAFE note to investors']);
-    expect(lens.round).toBe('seed');
+    expect(lens.round).toBe('unknown');
   });
 
   test('detects solo founder', () => {
@@ -224,14 +242,14 @@ describe('runRubric', () => {
       ].join('\n'),
       LICENSE: 'MIT',
       'FUNDING.md':
-        '# Funding\nSeed round $1.5M. Recurring revenue subscription model. $50k MRR.',
-      'ROADMAP.md': '# Roadmap\nNow: Launch. Next: 1000 users.',
-      'RISKS.md': '# Risks\nRisk: competition. Mitigation: moat.',
-      'COMPARABLES.md': '# Comps\nCompetitor X: $5M funding.',
+        DOCS.funding,
+      'ROADMAP.md': DOCS.roadmap,
+      'RISKS.md': DOCS.risks,
+      'COMPARABLES.md': DOCS.comps,
       'SECURITY.md': '# Security\nReport to security@example.com',
-      'CONTRIBUTING.md': '# Contributing\nFork and PR.',
-      'CHANGELOG.md': '# Changelog\n## [0.1.0]\n- Initial',
-      'ARCHITECTURE.md': '# Architecture\nNode.js CLI.',
+      'CONTRIBUTING.md': DOCS.contributing,
+      'CHANGELOG.md': DOCS.changelog,
+      'ARCHITECTURE.md': DOCS.architecture,
       'package.json': JSON.stringify({ scripts: { test: 'jest' } }),
     });
     const { findFile, readFile, listFiles } = require('../src/core/loader');
@@ -248,7 +266,7 @@ describe('runRubric', () => {
   });
 
   test('multi-language test detection: Python', () => {
-    dir = makeTempRepo({ 'README.md': '# x', 'test_app.py': 'import pytest' });
+    dir = makeTempRepo({ 'README.md': '# x', 'test_app.py': 'def test_total():\n    assert 1 + 1 == 2\n' });
     const { findFile, readFile, listFiles } = require('../src/core/loader');
     const ctx = {
       repoRoot: dir,
@@ -261,7 +279,7 @@ describe('runRubric', () => {
   });
 
   test('multi-language test detection: Go', () => {
-    dir = makeTempRepo({ 'README.md': '# x', 'main_test.go': 'package main' });
+    dir = makeTempRepo({ 'README.md': '# x', 'main_test.go': 'package main\nfunc TestTotal(t *testing.T) {}\n' });
     const { findFile, readFile, listFiles } = require('../src/core/loader');
     const ctx = {
       repoRoot: dir,
@@ -619,5 +637,218 @@ describe('toSummary', () => {
     expect(summary).toMatch(/fundscore/i);
     expect(summary).toMatch(/Overall/);
     expect(summary).toMatch(/\/100/);
+  });
+});
+
+describe('evidence integrity regressions (model v2)', () => {
+  let dir;
+  afterEach(() => { if (dir) cleanupDir(dir); dir = null; });
+  const checks = report => Object.fromEntries([...report.coverage.checks, ...report.business.checks].map(c => [c.id, c]));
+
+  test('documentation about scoring does not score its own terminology', () => {
+    dir = makeTempRepo({'README.md': [
+      '# Scoring tool', 'A deterministic document scorer.',
+      '## The three dimensions',
+      '| Traction | 500 customers | $50k MRR |',
+      'We charge $29/mo. Recurring revenue model with high retention.',
+      '## Examples',
+      'We are raising a pre-seed round. First check $250k.',
+      '## Usage',
+      '~~~md', '500 customers. TAM $10B.', '~~~',
+    ].join('\n')});
+    const report = score(dir);
+    expect(report.scores.businessScore).toBe(0);
+    expect(report.lens.round).toBe('unknown');
+  });
+
+  test('negation, lost customers, aspirations and roadmap targets do not count as traction', () => {
+    dir = makeTempRepo({
+      'README.md': '# App\nWe have no paying customers.\nWe lost 100 customers.\nWe target 500 users.\nWe have no moat.\nOur churn is unsustainable.\nWe have $0 MRR.',
+      'ROADMAP.md': '# Roadmap\nQ2: 1000 customers.',
+    });
+    const c = checks(score(dir));
+    for (const id of ['traction-evidence','recession-resilience','pricing-power','monetization-clarity']) {
+      expect(c[id].pass).toBe(false);
+    }
+  });
+
+  test('explicit numeric claims retain actual file and line provenance', () => {
+    dir = makeTempRepo({
+      'README.md': '# App\nWe build invoicing tools.',
+      'docs/METRICS.md': '# Metrics\nWe have 500 active users.\n85% customer retention.',
+      'docs/RISKS.md': '# Risks\nContingency: pivot to enterprise.',
+    });
+    const c = checks(score(dir));
+    expect(c['traction-evidence']).toMatchObject({pass:true,status:'documented',evidence:['docs/METRICS.md']});
+    expect(c['traction-evidence'].evidenceDetails[0]).toMatchObject({file:'docs/METRICS.md',line:2});
+    expect(c['contingency-depth']).toMatchObject({pass:true,evidence:['docs/RISKS.md']});
+  });
+
+  test('a generic URL or badges are not a demo or a deployment', () => {
+    dir = makeTempRepo({'README.md':'# App\n[![badge](https://img.shields.io/badge/test)](https://github.com/a/b)\nSee https://nodejs.org and https://other-company.com.'});
+    const c = checks(score(dir));
+    expect(c['readme-demo'].pass).toBe(false);
+    expect(c['deployed-url'].pass).toBe(false);
+  });
+
+  test('explicit demo and deployment references are documented, not verified', () => {
+    dir = makeTempRepo({'README.md':'# App\n## Demo\nhttps://app.vercel.app/demo\n## Screenshots\n![Screenshot](./screen.png)'});
+    const c = checks(score(dir));
+    expect(c['readme-demo'].pass).toBe(true);
+    expect(c['deployed-url'].pass).toBe(true);
+  });
+
+  test('CI and dependency scanning files are visible', () => {
+    dir = makeTempRepo({'.github/workflows/ci.yml':'name: CI\njobs:\n  test:\n    steps:\n      - run: npm test', '.github/dependabot.yml':'version: 2'});
+    const c = checks(score(dir));
+    expect(c['tests-or-ci']).toMatchObject({pass:true,evidence:['.github/workflows/ci.yml']});
+    expect(c.security).toMatchObject({pass:true,evidence:['.github/dependabot.yml']});
+  });
+
+  test('planning and market research are recognized; generic architecture runbooks are not', () => {
+    dir = makeTempRepo({
+      'PLAN.md':'# Plan\n## Phase 1: launch',
+      'RESEARCH.md':'# Research\n## I. The competitive landscape\nNamed competitors.',
+      'docs/ARCHITECTURE-RECOVERY-PROTOCOL.md':'# Generic protocol',
+    });
+    const c = checks(score(dir));
+    expect(c['funding-or-roadmap'].pass).toBe(true);
+    expect(c['market-comps'].pass).toBe(true);
+    expect(c.architecture.pass).toBe(false);
+  });
+
+  test('solo founder is not penalized for multiple contributors', () => {
+    dir = makeTempRepo({'README.md':'# App\nI am a solo founder building an invoicing app.'});
+    const report = score(dir);
+    expect(checks(report)['contributor-count'].status).toBe('not_applicable');
+    expect(report.fixDeltas.some(x => x.id === 'contributor-count')).toBe(false);
+  });
+
+  test('missing Git history is unavailable, not a recommendation to manufacture activity', () => {
+    dir = makeTempRepo({'README.md':'# App'});
+    const report = score(dir);
+    expect(checks(report)['git-activity'].status).toBe('unavailable');
+    expect(report.fixDeltas.some(x => x.id === 'git-activity')).toBe(false);
+  });
+
+  test('fix deltas match normalized dimension weights and cannot exceed remaining headroom', () => {
+    dir = makeTempRepo({'README.md':'# App', '.fundscore.yml':'scoring:\n  artifactsWeight: 5\n  businessWeight: 3\n  qualityWeight: 2'});
+    const r = score(dir);
+    expect(r.scores.weights).toEqual({artifacts:0.5,business:0.3,quality:0.2});
+    expect(r.fixDeltas.find(x => x.id === 'funding-or-roadmap').delta).toBeCloseTo(50 * 9 / 95, 2);
+    expect(r.fixDeltas.reduce((sum,x) => sum+x.delta,0)).toBeLessThanOrEqual(100-r.scores.overallScore+0.15);
+  });
+
+  test('invalid weights and malformed configuration fail explicitly', () => {
+    dir = makeTempRepo({'.fundscore.yml':'scoring:\n  artifactsWeight: -1'});
+    expect(() => score(dir)).toThrow(/Invalid scoring weights/);
+    fs.writeFileSync(path.join(dir,'.fundscore.yml'),'weights: [broken');
+    expect(() => score(dir)).toThrow(/Invalid .fundscore.yml/);
+  });
+
+  test('missing configured required checks override a permissive score threshold', () => {
+    dir = makeTempRepo({'README.md':'# App', '.fundscore.yml':'required:\n  funding-or-roadmap: true\nthresholds:\n  warn: 1\n  fail: 0'});
+    expect(score(dir).status).toBe('fail');
+  });
+
+  test('fundraising instrument and raise amount do not infer check size', () => {
+    expect(inferLens(['We are raising a pre-seed round of $1M.','First check: $250k.'])).toMatchObject({round:'pre-seed',checkSize:'$250k',confidence:{checkSize:'inferred'}});
+    expect(inferLens(['We are raising $1M via SAFE.'])).toMatchObject({round:'unknown',checkSize:'unknown'});
+    expect(inferLens(['We are raising a seed round.','We are raising a pre-seed round.']).round).toBe('unknown');
+  });
+
+  test('actual shallow clone reports unavailable git history, full clone counts commits', () => {
+    const {execFileSync} = require('child_process');
+    dir = makeTempRepo({'README.md':'# App'});
+    const source = path.join(dir,'source');
+    const clone = path.join(dir,'shallow');
+    fs.mkdirSync(source);
+    const git = args => execFileSync('git',args,{cwd:source,stdio:'ignore'});
+    git(['init']);
+    fs.writeFileSync(path.join(source,'README.md'),'# App\nA real application for users.');
+    git(['add','README.md']);
+    git(['-c','user.name=Test','-c','user.email=test@example.com','commit','-m','initial']);
+    fs.appendFileSync(path.join(source,'README.md'),'\nUpdated.');
+    git(['add','README.md']);
+    git(['-c','user.name=Test','-c','user.email=test@example.com','commit','-m','second']);
+    execFileSync('git',['clone','--depth','1','file://'+source,clone],{stdio:'ignore'});
+    expect(checks(score(clone))['git-activity'].status).toBe('unavailable');
+    expect(checks(score(source))['git-activity'].reason).toMatch(/2 commits/);
+  });
+});
+
+describe('substance: paperwork alone cannot pass', () => {
+  let dir;
+  afterEach(() => { if (dir) cleanupDir(dir); dir = null; });
+  const checks = report => Object.fromEntries(report.coverage.checks.map(c => [c.id, c]));
+  const shell = {
+    'README.md': [
+      '# Nothing',
+      'This repository contains no product and no code at all.',
+      'Contact: see https://example.com demo. Founder team. Architecture. Getting started install usage.',
+      '## Market',
+      'TAM market size competitors positioning growth rate. Pricing $10/mo subscription revenue. Recurring revenue moat fixed costs diversification. Switching costs retention CAC LTV upsell. Automation API scale margins. Runway contingency plan fallback. Customers users traction revenue.',
+      '## Risks',
+      'Limitations.',
+    ].join('\n\n'),
+    'test_x.py': 'x',
+  };
+  for (const f of ['SECURITY', 'ROADMAP', 'LICENSE', 'COMPARABLES', 'ARCHITECTURE', 'CHANGELOG', 'RISKS', 'CONTRIBUTING']) shell[f + '.md'] = '# ' + f + '\n';
+  const app = 'function total(items) {\n  let sum = 0;\n  for (const i of items) {\n    sum += i.price;\n  }\n  return sum;\n}\n';
+
+  test('an empty repo full of headings and buzzwords fails (scored 82 in v1)', () => {
+    dir = makeTempRepo(shell);
+    const r = score(dir);
+    expect(r.status).toBe('fail');
+    expect(r.scores.overallScore).toBeLessThanOrEqual(25);
+    expect(r.product.present).toBe(false);
+    for (const id of ['funding-or-roadmap', 'risks-honest', 'license', 'tests-or-ci', 'security', 'changelog', 'contributing', 'architecture']) {
+      expect([id, checks(r)[id].pass]).toEqual([id, false]);
+    }
+    expect(r.fixDeltas.find(f => f.id === 'product-present')).toBeDefined();
+    expect(toSummary(r)).toMatch(/none found, score capped/);
+  });
+
+  test('a token source file does not rescue the same repo', () => {
+    dir = makeTempRepo({ ...shell, 'src/app.js': app });
+    const r = score(dir);
+    expect(r.product).toMatchObject({ present: true, kind: 'code' });
+    expect(r.status).not.toBe('pass');
+  });
+
+  test('complete documents without any product are still capped', () => {
+    dir = makeTempRepo({ 'README.md': '# App\nWe build invoicing tools for accountants.', 'FUNDING.md': DOCS.funding, 'ROADMAP.md': DOCS.roadmap, 'RISKS.md': DOCS.risks, 'tests/app.test.js': 'test("x", () => { expect(1).toBe(1); });\n'.repeat(6) });
+    const r = score(dir);
+    expect(r.scores.overallScore).toBeLessThanOrEqual(25);
+    expect(r.status).toBe('fail');
+  });
+
+  test('a repo whose product is written content is not capped', () => {
+    const files = { 'README.md': '# Skills\nWriting skills for agents.' };
+    for (let i = 0; i < 5; i++) files[`skills/s${i}/SKILL.md`] = '# Skill\n' + (DOCS.comps + ' ' + DOCS.risks + ' ' + DOCS.contributing).replace(/#/g, '');
+    dir = makeTempRepo(files);
+    expect(score(dir).product).toMatchObject({ present: true, kind: 'content' });
+  });
+
+  test('source code in deep folders is found', () => {
+    dir = makeTempRepo({ 'README.md': '# App', 'src/main/java/com/acme/billing/core/Total.java': app });
+    expect(score(dir).product).toMatchObject({ present: true, kind: 'code' });
+  });
+
+  test('unedited scaffolds earn nothing until they are filled in', () => {
+    const { TEMPLATES } = require('../src/core/templates');
+    dir = makeTempRepo({ 'src/app.js': app });
+    for (const f of ['FUNDING.md', 'ROADMAP.md', 'RISKS.md', 'SECURITY.md', 'COMPARABLES.md']) fs.writeFileSync(path.join(dir, f), TEMPLATES[f](dir));
+    let c = checks(score(dir));
+    for (const id of ['funding-or-roadmap', 'risks-honest', 'security', 'market-comps']) expect([id, c[id].pass]).toEqual([id, false]);
+    expect(c['risks-honest'].reason).toMatch(/almost no content/);
+    fs.writeFileSync(path.join(dir, 'RISKS.md'), DOCS.risks);
+    c = checks(score(dir));
+    expect(c['risks-honest'].pass).toBe(true);
+  });
+
+  test('the npm default test script is not a test', () => {
+    dir = makeTempRepo({ 'package.json': JSON.stringify({ scripts: { test: 'echo "Error: no test specified" && exit 1' } }) });
+    expect(checks(score(dir))['tests-or-ci'].pass).toBe(false);
   });
 });

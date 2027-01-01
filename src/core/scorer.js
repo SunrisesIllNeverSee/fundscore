@@ -8,6 +8,7 @@ const { runRubric } = require('./rubric');
 const { computeBusiness } = require('./business');
 const { computeQuality } = require('./quality');
 const { buildLensReport } = require('./lens-report');
+const { findProduct, SCORE_CAP_WITHOUT_PRODUCT } = require('./substance');
 
 /**
  * Default scoring weights (0-100 scale).
@@ -60,9 +61,11 @@ function score(repoRoot) {
     readFile(resolved, 'README.md'),
     readFile(resolved, 'FUNDING.md'),
     readFile(resolved, 'ROADMAP.md'),
-    readFile(resolved, '.fundscore.yml'),
+    readFile(resolved, 'docs/FUNDING.md'),
+    readFile(resolved, 'docs/ROADMAP.md'),
   ];
   const lens = inferLens(textBlobs, overrides);
+  ctx.lens = lens;
 
   // Dimension 1: Artifacts (coverage)
   const { score: artifactsScore, checks } = runRubric(ctx, overrides);
@@ -92,7 +95,8 @@ function score(repoRoot) {
       : DEFAULT_WEIGHTS.quality;
 
   const totalWeight = artifactsWeight + businessWeight + qualityWeight;
-  const overallScore =
+  if (![artifactsWeight, businessWeight, qualityWeight].every(w => Number.isFinite(w) && w >= 0) || totalWeight <= 0) throw new Error('Invalid scoring weights');
+  const uncappedScore =
     Math.round(
       ((artifactsScore * artifactsWeight +
         businessScore * businessWeight +
@@ -101,17 +105,22 @@ function score(repoRoot) {
         100,
     ) / 100;
 
+  // A repo with nothing in it cannot pass on paperwork alone.
+  const product = findProduct(ctx);
+  const overallScore = product.present
+    ? uncappedScore
+    : Math.min(uncappedScore, SCORE_CAP_WITHOUT_PRODUCT);
+
   // Thresholds
   const thresholds = {
-    warn:
-      (overrides.thresholds && overrides.thresholds.warn) ||
-      DEFAULT_THRESHOLDS.warn,
-    fail:
-      (overrides.thresholds && overrides.thresholds.fail) ||
-      DEFAULT_THRESHOLDS.fail,
+    warn: Number(overrides.thresholds?.warn ?? DEFAULT_THRESHOLDS.warn),
+    fail: Number(overrides.thresholds?.fail ?? DEFAULT_THRESHOLDS.fail),
   };
+  if (![thresholds.warn, thresholds.fail].every(t => Number.isFinite(t) && t >= 0 && t <= 100) || thresholds.fail > thresholds.warn) throw new Error('Invalid score thresholds: expected 0 <= fail <= warn <= 100');
 
   const status =
+    !product.present ? 'fail' :
+    [...checks, ...businessChecks].some(c => c.required && c.weight > 0 && !c.pass && c.status !== 'not_applicable') ? 'fail' :
     overallScore >= thresholds.warn
       ? 'pass'
       : overallScore >= thresholds.fail
@@ -125,22 +134,30 @@ function score(repoRoot) {
   });
 
   // Score deltas for missing items
-  const allChecks = [...checks, ...businessChecks];
-  const missing = allChecks.filter((c) => !c.pass);
-  const fixDeltas = missing
-    .map((c) => {
-      const maxScore = 100;
-      const totalCheckWeight = allChecks.reduce((s, r) => s + r.weight, 0);
-      const delta =
-        Math.round((c.weight / totalCheckWeight) * maxScore * 10) / 10;
-      return { id: c.id, label: c.label, delta, reason: c.reason };
-    })
-    .sort((a, b) => b.delta - a.delta);
+  const fixDeltas = [[checks, artifactsWeight], [businessChecks, businessWeight]].flatMap(([group, dimensionWeight]) => {
+    const applicable = group.filter(c => c.status !== 'not_applicable' && c.weight > 0);
+    const denominator = applicable.reduce((sum, c) => sum + c.weight, 0);
+    if (!denominator || !dimensionWeight) return [];
+    return applicable.filter(c => !c.pass && c.status !== 'unavailable').map(c => ({
+      id: c.id, label: c.label,
+      delta: Math.round(c.weight / denominator * dimensionWeight / totalWeight * 10000) / 100,
+      reason: c.reason,
+    }));
+  });
+  if (!product.present) {
+    fixDeltas.push({
+      id: 'product-present', label: 'Repo contains a product (source code or a body of content)',
+      delta: Math.round((uncappedScore - overallScore) * 100) / 100,
+      reason: product.reason,
+    });
+  }
+  fixDeltas.sort((a, b) => b.delta - a.delta);
 
   return {
     repoRoot: resolved,
     // BUG-2 fix: generatedAt is metadata, not part of deterministic score
     generatedAt: new Date().toISOString(),
+    scoringVersion: 2,
     lens,
     lensReport,
     scores: {
@@ -149,11 +166,12 @@ function score(repoRoot) {
       qualityScore,
       overallScore,
       weights: {
-        artifacts: artifactsWeight,
-        business: businessWeight,
-        quality: qualityWeight,
+        artifacts: artifactsWeight / totalWeight,
+        business: businessWeight / totalWeight,
+        quality: qualityWeight / totalWeight,
       },
     },
+    product,
     status,
     thresholds,
     coverage: { checks },
